@@ -30,3 +30,10 @@ cleanyourtv/
 
 # Jupyter scratch
 .ipynb_checkpoints/
+
+# Derived from panel.parquet by score_universe.py (main.py reads it at startup)
+backend/data/scores.parquet
+# Chart written by validate.py on every run
+backend/validation_report.png
+# Scratch notebook
+backend/data/Untitled.ipynb
