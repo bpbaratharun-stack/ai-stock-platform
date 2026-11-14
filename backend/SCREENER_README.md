@@ -220,3 +220,49 @@ the weaker setup, not the stronger one.
 Live lists (`weekly_momentum_*` and `breakout_vcp_*`) and the dashboard tabs show
 the flag per name, so you can see at a glance whether this week's breakout is
 riding an earnings release.
+
+---
+
+# One-stock chart dossier (`chart_check.py`)
+
+The screens scan the universe. This one answers the opposite question — *"here is
+one stock, what is it?"* — which is what you actually need when a chart
+screenshot lands in front of you.
+
+```bash
+./venv/Scripts/python.exe chart_check.py TITAN         # full dossier
+./venv/Scripts/python.exe chart_check.py BEL --json    # same thing, machine-readable
+./venv/Scripts/python.exe chart_check.py CDSL --offline # skip fundamentals + news
+./venv/Scripts/python.exe chart_check.py NVDA          # not in the panel -> Yahoo fallback
+```
+
+Six sections: where the stock is (close, 52-week position, liquidity); VCP /
+Stage-2 status with **every gate printed pass/fail and measured**; the mechanical
+plan (pivot, entry zone, structural and ATR stops, targets with R:R, exit rules);
+the last N weekly bars with volume vs the 20-week average; a fundamentals brief;
+and dated headlines plus the last results date.
+
+**It shares its definitions with `weekly_breakout_vcp.py`** (same `add_features`,
+same `_pullbacks`, same gate thresholds), so a verdict here and a row in the
+weekly screen cannot disagree — verified against `breakout_vcp_2026-11-13_full.csv`
+to the decimal. The difference is only in reporting: the screen `continue`s on the
+first failed gate, this prints all of them, which is what tells you *why* a base
+is not a VCP.
+
+Targets are sized against the rule's own closed-trade distribution (median MFE
++10.3%, p90 +44.7%) rather than invented, and the output repeats the verdict from
+`--backtest`: **no reliable edge over the gate-passing universe** (median trade
+−3.6%, 59% stopped out). The plan is risk discipline, not expectancy.
+
+Fundamentals and news are network-sourced and best-effort — they degrade to
+"unavailable", never to a guess. News is Google News RSS (yfinance's news endpoint
+has been unreliable), re-filtered against the company name because a quoted query
+still returns neighbours. Earnings dates come from `nse_results_dates.json`, and
+the report says so when that cache looks stale rather than letting a missing
+quarter read as "no earnings near this breakout".
+
+For the screenshot workflow (read the ticker off the image, run this, report in a
+fixed order) see `.claude/skills/chart-check/SKILL.md`; the same job for tickers
+already in hand is `.claude/agents/vcp-chart-analyst.md`.
+
+Not financial advice.
