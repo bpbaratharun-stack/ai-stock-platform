@@ -19,3 +19,14 @@ backend/data/sector_cache.json
 # Derived scan cache (regenerated from panel.parquet) and winner-study output
 backend/data/scan_cache/
 backend/data/weekly_winners.csv
+
+# Regenerated from the NSE bhavcopy by ingest_bhavcopy.py — 177 MB of derived
+# data that does not belong in history (and panel.parquet changes every ingest)
+backend/data/panel.parquet
+backend/data/daily/
+
+# Separate project that happens to live in this folder
+cleanyourtv/
+
+# Jupyter scratch
+.ipynb_checkpoints/
