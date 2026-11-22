@@ -1837,27 +1837,27 @@ def sectors(news: bool = Query(default=True)):
 # in backtesting, so agreement is NOT evidence of one — it is a shortlist of
 # names that several different rules happened to surface in the same week.
 SCREEN_LABELS = {
-    "mock1":  "Mock trading (checklist)",
-    "mock2":  "Mock trading 2 (EMA turnaround)",
-    "weekly": "Weekly breakouts",
+    "weekly":   "Weekly breakouts",
+    "vcp":      "VCP / Stage-2 breakouts",
+    "momentum": "Momentum (Nifty200 Momentum 30 rule)",
 }
 
 
 @app.get("/confluence", operation_id="screen_overlap")
 def confluence(top: int = Query(default=30, ge=5, le=100),
                min_screens: int = Query(default=2, ge=2, le=3)):
-    """Stocks appearing in at least `min_screens` of the three screens: the Mock
-    trading checklist (its top `top` setups, matching that tab's default view),
-    the Mock trading 2 EMA-turnaround signals, and the latest Weekly breakouts.
-    Descriptive — overlap is not a proven edge; every one of these screens tested
-    flat-to-negative against its own universe."""
-    # call the screens with every parameter explicit: these are FastAPI handlers,
-    # so omitting one would pass a Query object rather than its default value.
-    ck = strategy_scan(top=top, min_rr=2.0, min_turnover_cr=2.0, min_price=30.0,
-                       variant="checklist", lookback=2, min_react=3.0)
-    ta = strategy_scan(top=100, min_rr=2.0, min_turnover_cr=2.0, min_price=30.0,
-                       variant="turnaround", lookback=2, min_react=3.0)
+    """Stocks appearing in at least `min_screens` of the three screens that still
+    have a tab: this week's Weekly breakouts, the VCP / Stage-2 breakouts, and the
+    top `top` of the Momentum ranking.
+
+    The three are deliberately different in kind — two are price-event triggers
+    and one is a cross-sectional ranking — so a name in both camps was surfaced by
+    a momentum rule AND by a breakout rule. Still descriptive: the two breakout
+    screens tested flat-to-negative against their own universe, and the momentum
+    rule's own edge is small (see /momentum). Overlap is a shortlist, not an edge."""
     wb = weekly_breakouts(week=None, limit=300)
+    vb = vcp_breakouts(week=None, limit=300)
+    mo = momentum(top=top, universe=200, min_price=30.0, min_turnover_cr=2.0)
 
     def key(s):
         return str(s).strip().upper().replace(".NS", "").replace(".BO", "")
@@ -1865,23 +1865,12 @@ def confluence(top: int = Query(default=30, ge=5, le=100),
     hits: dict = {}
 
     def note(sym, screen, payload):
-        r = hits.setdefault(key(sym), {"screens": [], "mock1": None, "mock2": None, "weekly": None})
+        r = hits.setdefault(key(sym), {"screens": [], "weekly": None,
+                                       "vcp": None, "momentum": None})
         if screen not in r["screens"]:
             r["screens"].append(screen)
         r[screen] = payload
 
-    for c in ck.get("candidates", []):
-        note(c["symbol"], "mock1", {
-            "score": c.get("score"), "close": c.get("close"), "rr": c.get("rr"),
-            "stop": c.get("stop"), "target_r4": c.get("target_r4"),
-            "room_to_r4_pct": c.get("room_to_r4_pct"), "sector": c.get("sector"),
-            "checklist": c.get("checklist"),
-        })
-    for c in ta.get("candidates", []):
-        note(c["symbol"], "mock2", {
-            "trigger": c.get("trigger"), "close": c.get("close"),
-            "score": c.get("score"), "sector": c.get("sector"),
-        })
     for b in wb.get("breakouts", []):
         note(b["symbol"], "weekly", {
             "score": b.get("score"), "week_return_pct": b.get("week_return_pct"),
@@ -1889,53 +1878,70 @@ def confluence(top: int = Query(default=30, ge=5, le=100),
             "vol_surge": b.get("vol_surge"), "breakout_close": b.get("breakout_close"),
             "current_price": b.get("current_price"),
         })
+    for b in vb.get("breakouts", []):
+        note(b["symbol"], "vcp", {
+            "close": b.get("close"), "true_vcp": b.get("true_vcp"),
+            "ext_above_pivot_pct": b.get("ext_above_pivot_pct"),
+            "vol_mult": b.get("vol_mult"), "since_pct": b.get("since_pct"),
+            "final_pullback_pct": b.get("final_pullback_pct"),
+        })
+    for m in mo.get("rows", []):
+        note(m["symbol"], "momentum", {
+            "rank": m.get("rank"), "nms": m.get("nms"), "close": m.get("close"),
+            "r6m": m.get("r6m"), "r12m": m.get("r12m"), "sigma": m.get("sigma"),
+            "action": m.get("action"), "rank_change": m.get("rank_change"),
+        })
 
     try:
         port = {key(p["symbol"]) for p in load_holdings()["positions"]}
     except HTTPException:
         port = set()
 
+    order = ("weekly", "vcp", "momentum")
     rows = []
     for sym, r in hits.items():
         if len(r["screens"]) < min_screens:
             continue
-        m1, m2, wbk = r["mock1"], r["mock2"], r["weekly"]
+        w, v, m = r["weekly"], r["vcp"], r["momentum"]
         rows.append({
             "symbol": sym,
-            "screens": sorted(r["screens"], key=lambda s: ("mock1", "mock2", "weekly").index(s)),
+            "screens": sorted(r["screens"], key=order.index),
             "n_screens": len(r["screens"]),
             "in_portfolio": sym in port,
-            "sector": (m1 or {}).get("sector") or (m2 or {}).get("sector"),
-            # price: prefer the live mark the weekly screen already fetched
-            "close": (wbk or {}).get("current_price") or (m1 or {}).get("close") or (m2 or {}).get("close"),
-            "setup_score": (m1 or {}).get("score"),
-            "rr": (m1 or {}).get("rr"),
-            "stop": (m1 or {}).get("stop"),
-            "target_r4": (m1 or {}).get("target_r4"),
-            "room_to_r4_pct": (m1 or {}).get("room_to_r4_pct"),
-            "checklist": (m1 or {}).get("checklist"),
-            "trigger": (m2 or {}).get("trigger"),
-            "breakout_score": (wbk or {}).get("score"),
-            "week_return_pct": (wbk or {}).get("week_return_pct"),
-            "since_pct": (wbk or {}).get("since_pct"),
-            "state": (wbk or {}).get("state"),
-            "vol_surge": (wbk or {}).get("vol_surge"),
+            "close": ((w or {}).get("current_price") or (m or {}).get("close")
+                      or (v or {}).get("close")),
+            "breakout_score": (w or {}).get("score"),
+            "week_return_pct": (w or {}).get("week_return_pct"),
+            "since_pct": (w or {}).get("since_pct"),
+            "state": (w or {}).get("state"),
+            "vol_surge": (w or {}).get("vol_surge"),
+            "true_vcp": (v or {}).get("true_vcp"),
+            "ext_above_pivot_pct": (v or {}).get("ext_above_pivot_pct"),
+            "vol_mult": (v or {}).get("vol_mult"),
+            "momentum_rank": (m or {}).get("rank"),
+            "nms": (m or {}).get("nms"),
+            "r6m": (m or {}).get("r6m"),
+            "r12m": (m or {}).get("r12m"),
+            "sigma": (m or {}).get("sigma"),
+            "momentum_action": (m or {}).get("action"),
         })
-    # most agreement first, then the strongest checklist setup
-    rows.sort(key=lambda r: (-r["n_screens"], -(r["setup_score"] or r["breakout_score"] or 0)))
+    # most agreement first, then the best momentum rank, then the breakout score
+    rows.sort(key=lambda r: (-r["n_screens"],
+                             r["momentum_rank"] if r["momentum_rank"] else 9999,
+                             -(r["breakout_score"] or 0)))
 
     return {
-        "as_of": ck.get("as_of"),
+        "as_of": mo.get("as_of"),
         "week_ending": wb.get("week_ending"),
         "min_screens": min_screens,
         "labels": SCREEN_LABELS,
         "sources": {
-            "mock1": {"label": SCREEN_LABELS["mock1"], "n": len(ck.get("candidates", [])),
-                      "note": f"top {top} setups by score"},
-            "mock2": {"label": SCREEN_LABELS["mock2"], "n": len(ta.get("candidates", [])),
-                      "note": "all signals firing today"},
             "weekly": {"label": SCREEN_LABELS["weekly"], "n": len(wb.get("breakouts", [])),
                        "note": f"week ending {wb.get('week_ending')}"},
+            "vcp": {"label": SCREEN_LABELS["vcp"], "n": len(vb.get("breakouts", [])),
+                    "note": f"week ending {vb.get('week_ending')}"},
+            "momentum": {"label": SCREEN_LABELS["momentum"], "n": len(mo.get("rows", [])),
+                         "note": f"top {top} by Normalized Momentum Score"},
         },
         "summary": {
             "n_rows": len(rows),
@@ -1944,8 +1950,10 @@ def confluence(top: int = Query(default=30, ge=5, le=100),
             "n_in_portfolio": sum(1 for r in rows if r["in_portfolio"]),
         },
         "rows": rows,
-        "note": ("Overlap only. Each of these screens was backtested and none beat its own "
-                 "universe, so agreement between them is a shortlist to look at, not a signal."),
+        "note": ("Overlap between a momentum RANKING and two breakout TRIGGERS. The "
+                 "breakout screens showed no edge over their own universe and the "
+                 "momentum rule's edge is small, so treat agreement as a shortlist "
+                 "to look at, not a signal."),
         "disclaimer": DISCLAIMER,
     }
 
@@ -2179,6 +2187,122 @@ def resilient(weeks: int = Query(default=4, ge=1, le=26),
     out = dict(cached)
     out["rows"] = cached["rows"][:top]
     return out
+
+
+# ================================================== MOMENTUM (NSE index rule)
+TTL_MOMENTUM = 3600
+
+MOMENTUM_METHOD = {
+    "name": "Normalized Momentum Score",
+    "source": ("NSE Indices Ltd — Nifty200 Momentum 30, Methodology Document "
+               "November 2026, section 18 (pp. 193-196)"),
+    "formula": [
+        "sigma_p = annualised std. deviation of lognormal daily returns, 1 year",
+        "MR12 = 12-month price return / sigma_p",
+        "MR6  =  6-month price return / sigma_p",
+        "Z12, Z6 = z-score of each ratio across the eligible universe",
+        "WAZ = 0.50 * Z12 + 0.50 * Z6",
+        "NMS = (1 + WAZ) if WAZ >= 0 else (1 - WAZ) ** -1",
+        "take the top N by NMS",
+    ],
+    "tracked_by": ["Aditya Birla Sun Life", "HDFC", "ICICI Prudential",
+                   "Kotak Mahindra", "Motilal Oswal"],
+    "deviations": [
+        "UNIVERSE: the index draws from the Nifty 200 and requires F&O membership. "
+        "We have neither list, so we proxy with the most liquid N names by median "
+        "daily turnover. That changes the mean and std of the ratios, so every "
+        "z-score — and therefore every rank — differs from the index's.",
+        "CADENCE: the index reconstitutes semi-annually (June and December). We "
+        "recompute weekly, which is what this dashboard is for but raises turnover "
+        "well above what the index incurs.",
+        "ANCHOR: the index measures to the last trading day of month M-1; we measure "
+        "to the as-of week's close so the ranking moves every week.",
+        "WEIGHTS: the index weights by free-float market cap * NMS, capped at the "
+        "lower of 5% or 5x the float-cap weight. We have no float-cap data and "
+        "assign no weights — this is a ranking, not a portfolio.",
+        "ETFs/money-market symbols are excluded and sigma is floored, because the "
+        "score divides by volatility and a cash-like instrument would otherwise "
+        "rank first on a 2% drift.",
+    ],
+    "validation": ("Scored on end-May-2026 data — what the June 2026 reconstitution "
+                   "used — this implementation recovers 20 of the 30 live index "
+                   "constituents in its top 30 and 23 in its top 45, median rank 22 "
+                   "of 200 where random would be 100. The misses are the universe proxy."),
+}
+
+
+MOMENTUM_DISCLAIMER = (
+    "Descriptive screening metric, not buy/sell advice or a return forecast. "
+    "Unlike the other screens here this rule did clear its own universe in "
+    "backtest, but only by +0.55% over 12 weeks (median-to-median, next-open "
+    "entry, 190 weeks) — small enough that costs and the turnover of a weekly "
+    "cadence could erase it. Do your own research."
+)
+
+
+@app.get("/momentum", operation_id="momentum_rank")
+def momentum(top: int = Query(default=30, ge=5, le=100),
+             universe: int = Query(default=200, ge=50, le=500),
+             min_price: float = Query(default=30.0, ge=0),
+             min_turnover_cr: float = Query(default=2.0, ge=0)):
+    """Cross-sectional risk-adjusted momentum ranking using NSE Indices' published
+    Nifty200 Momentum 30 formula — the rulebook that live AMC index funds track.
+
+    Unlike every breakout screen here, this does not wait for a price event; it
+    ranks the whole eligible universe each week and takes the top N. The scoring
+    is NSE's; the universe proxy, the weekly cadence and the as-of anchor are
+    ours, and `method.deviations` spells out each one. Descriptive, not advice."""
+    key = f"momentum:{top}:{universe}:{min_price}:{min_turnover_cr}"
+    hit, cached = CACHE.get(key, TTL_MOMENTUM)
+    if not hit:
+        cached = _scan_disk_load(key)
+        hit = cached is not None
+        if hit:
+            CACHE.set(key, cached)
+    if not hit:
+        import momentum_screen as mom
+        cfg = mom.Config(top=top, universe_size=universe, min_price=min_price,
+                         min_turnover_cr=min_turnover_cr)
+        try:
+            M = mom.build_matrices(mom.load_panel())
+        except (FileNotFoundError, SystemExit):
+            raise HTTPException(503, "panel.parquet not found — run ingest_bhavcopy.py first.")
+        out = mom.screen(cfg, M)
+        out.pop("scored", None)                     # DataFrame — not serialisable
+        if not out["rows"]:
+            raise HTTPException(404, "No eligible stocks for these filters.")
+
+        def clean(r):
+            keep = ("symbol", "close", "r6m", "r12m", "sigma", "mr6", "mr12",
+                    "z6", "z12", "waz", "nms", "rank", "adtv_cr", "action",
+                    "prev_rank", "rank_change")
+            o = {}
+            for k in keep:
+                v = r.get(k)
+                if isinstance(v, float):
+                    v = None if pd.isna(v) else round(v, 4)
+                elif hasattr(v, "item"):
+                    v = v.item()
+                o[k] = v
+            return o
+
+        cached = {
+            "as_of": out["as_of"], "prev_as_of": out.get("prev_as_of"),
+            # True when THIS call rolled the saved baseline forward to a new week.
+            # screen() persists on a live run, so opening the page each week is all
+            # the bookkeeping there is; the disk cache means it happens once a week.
+            "baseline_saved": out.get("baseline_saved", False),
+            "n_universe": out["n_universe"], "universe_size": out["universe_size"],
+            "top": out["top"],
+            "rows": [clean(r) for r in out["rows"]],
+            "method": MOMENTUM_METHOD,
+            "note": ("A ranking, not a trigger. The score divides return by volatility, "
+                     "so a steady riser outranks a spiky one with the same return."),
+            "disclaimer": MOMENTUM_DISCLAIMER,
+        }
+        CACHE.set(key, cached)
+        _scan_disk_save(key, cached)
+    return cached
 
 
 def _reduce_holding(sym: str, exch: str, qty: float):

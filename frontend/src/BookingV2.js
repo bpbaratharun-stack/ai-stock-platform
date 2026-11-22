@@ -6,6 +6,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import axios from "axios";
 import { Link } from "react-router-dom";
+import Nav from "./Nav";
 import { FONTS, PF2_CSS } from "./PortfolioV2";
 
 const API_BASE = import.meta.env.VITE_API_BASE ?? "http://127.0.0.1:8000";
@@ -85,7 +86,7 @@ export default function BookingV2() {
         <header className="top">
           <div className="brand">
             <h1>Portfolio</h1>
-            <nav className="nav"><Link to="/">Overview</Link><Link className="on" to="/v2/booked">Booking</Link><Link to="/v2/mock">Mock trading</Link><Link to="/v2/mock2">Mock trading 2</Link><Link to="/v2/sectors">Sectors</Link><Link to="/v2/common">Common picks</Link><Link to="/v2/results">Results</Link><Link to="/v2/holding-up">Holding up</Link></nav>
+            <Nav />
           </div>
           <div className="controls">
             <div className="seg">

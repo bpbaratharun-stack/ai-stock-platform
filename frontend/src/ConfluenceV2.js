@@ -1,16 +1,25 @@
 /**
  * ConfluenceV2 — where the screens agree: stocks surfaced by at least two of
- * Mock trading (checklist), Mock trading 2 (EMA turnaround) and Weekly breakouts.
- * Shares the v2 design system. Overlap is a shortlist, NOT a proven edge — each
- * of these screens backtested flat-to-negative against its own universe.
+ * Weekly breakouts, the VCP / Stage-2 screen and the Momentum ranking.
+ *
+ * Re-based when Mock trading 1 and 2 left the nav, so every input here is a tab
+ * you can still open. The three are deliberately different in kind: two are
+ * price-event TRIGGERS, one is a cross-sectional RANKING. A name in both camps
+ * was picked out by a momentum rule and by a breakout rule independently.
+ *
+ * Still a shortlist, not an edge — the two breakout screens backtested
+ * flat-to-negative against their own universe, and the momentum rule's measured
+ * edge is small (+0.55% over 12 weeks).
  */
 import React, { useState, useEffect, useCallback } from "react";
 import axios from "axios";
 import { Link } from "react-router-dom";
+import Nav from "./Nav";
+import API_BASE from "./apiBase";
 import { FONTS, PF2_CSS } from "./PortfolioV2";
 
-const API_BASE = import.meta.env.VITE_API_BASE ?? "http://127.0.0.1:8000";
-const SHORT = { mock1: "Mock 1", mock2: "Mock 2", weekly: "Weekly" };
+const SHORT = { weekly: "Weekly", vcp: "VCP", momentum: "Momentum" };
+const KEYS = ["weekly", "vcp", "momentum"];
 const pct = (v) => (v == null ? "—" : `${v >= 0 ? "+" : ""}${v}%`);
 const num = (v) => (v == null ? "—" : v);
 
@@ -81,8 +90,15 @@ export default function ConfluenceV2() {
             <table className="num">
               <thead><tr>
                 <th className="l">Stock</th><th className="l">In screens</th>
-                <th>Close</th><th>Setup</th><th>Breakout</th><th>Week</th>
-                <th>R:R</th><th>Room→R4</th><th>Stop</th><th className="l">State</th>
+                <th>Close</th>
+                <th title="Rank in the Momentum screen">Mom #</th>
+                <th title="Normalized Momentum Score">NMS</th>
+                <th title="Weekly breakout score">Breakout</th>
+                <th>Week</th>
+                <th title="6-month price return">6m</th>
+                <th title="12-month price return">12m</th>
+                <th title="% extended above the VCP pivot">VCP ext</th>
+                <th className="l">State</th>
               </tr></thead>
               <tbody>
                 {rows.map((r) => (
@@ -92,23 +108,29 @@ export default function ConfluenceV2() {
                         {r.in_portfolio && <span className="badge nse" title="already in your portfolio">HELD</span>}
                         {r.n_screens === 3 && <span className="badge fund">ALL 3</span>}
                       </div>
-                      <div className="i">{r.sector || "—"}</div>
+                      <div className="i">
+                        {r.momentum_action ? `momentum: ${r.momentum_action.toLowerCase()}` : "breakout only"}
+                      </div>
                     </div></td>
                     <td className="l"><div className="chks">
-                      {["mock1", "mock2", "weekly"].map((k) => (
+                      {KEYS.map((k) => (
                         <span key={k} className={`chk ${r.screens.includes(k) ? "on" : ""}`}
                               title={data.labels[k]}>{SHORT[k]}</span>
                       ))}
                     </div></td>
                     <td>{r.close != null ? `₹${r.close}` : "—"}</td>
-                    <td>{num(r.setup_score)}</td>
+                    <td>{num(r.momentum_rank)}</td>
+                    <td>{r.nms != null ? r.nms.toFixed(2) : "—"}</td>
                     <td>{num(r.breakout_score)}</td>
                     <td className={r.week_return_pct >= 0 ? "pos" : "neg"}>{pct(r.week_return_pct)}</td>
-                    <td>{num(r.rr)}</td>
-                    <td className="pos">{r.room_to_r4_pct != null ? `+${r.room_to_r4_pct}%` : "—"}</td>
-                    <td style={{ color: "var(--neg)" }}>{r.stop != null ? `₹${r.stop}` : "—"}</td>
+                    <td className={r.r6m >= 0 ? "pos" : "neg"}>{r.r6m != null ? pct(Math.round(r.r6m * 10) / 10) : "—"}</td>
+                    <td className={r.r12m >= 0 ? "pos" : "neg"}>{r.r12m != null ? pct(Math.round(r.r12m * 10) / 10) : "—"}</td>
+                    <td style={{ color: "var(--muted)" }}>
+                      {r.ext_above_pivot_pct != null ? `+${r.ext_above_pivot_pct}%` : "—"}
+                    </td>
                     <td className="l" style={{ color: "var(--muted)" }}>
-                      {r.trigger ? <span className="badge nse">{r.trigger}</span> : (r.state || "—")}
+                      {r.true_vcp === true && <span className="badge nse" title="passed the strict VCP pattern test">TRUE VCP</span>}
+                      {r.state || (r.true_vcp === false ? "vcp: loose base" : "—")}
                     </td>
                   </tr>
                 ))}
@@ -127,12 +149,7 @@ export default function ConfluenceV2() {
         <header className="top">
           <div className="brand">
             <h1>Portfolio</h1>
-            <nav className="nav">
-              <Link to="/">Overview</Link><Link to="/v2/booked">Booking</Link>
-              <Link to="/v2/mock">Mock trading</Link><Link to="/v2/mock2">Mock trading 2</Link>
-              <Link to="/v2/sectors">Sectors</Link>
-              <Link className="on" to="/v2/common">Common picks</Link><Link to="/v2/results">Results</Link><Link to="/v2/holding-up">Holding up</Link>
-            </nav>
+            <Nav />
           </div>
           <div className="controls">
             <button className="icon" onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))} title="Toggle theme">◐</button>
@@ -142,7 +159,11 @@ export default function ConfluenceV2() {
         {body()}
         <div className="foot">
           {data?.note}<br />
-          Mock 1 = the checklist scanner's top setups · Mock 2 = EMA-turnaround signals · Weekly = the momentum breakout screen{data?.week_ending ? ` (week ending ${data.week_ending})` : ""}.
+          Weekly = the momentum breakout screen · VCP = the Weinstein Stage-2 / VCP pattern screen
+          {data?.week_ending ? ` (both week ending ${data.week_ending})` : ""} · Momentum = the
+          Normalized Momentum Score ranking, NSE's Nifty200 Momentum 30 rule. Two triggers and one
+          ranking: a name in both camps was found by a breakout rule <i>and</i> by a momentum rule.
+          A name with “breakout only” beneath it is not in the momentum top N at all.
         </div>
       </div>
     </div>

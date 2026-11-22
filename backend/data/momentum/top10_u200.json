@@ -1,0 +1,29 @@
+{
+ "version": 2,
+ "as_of": "2026-11-20",
+ "ranks": {
+  "ATHERENERG": 1,
+  "LAURUSLABS": 2,
+  "DIVISLAB": 3,
+  "WELCORP": 4,
+  "SONACOMS": 5,
+  "LENSKART": 6,
+  "ACUTAAS": 7,
+  "NAVINFLUOR": 8,
+  "FEDERALBNK": 9,
+  "PNB": 10
+ },
+ "prev_as_of": "2026-11-13",
+ "prev_ranks": {
+  "LAURUSLABS": 1,
+  "ATHERENERG": 2,
+  "DIVISLAB": 3,
+  "SONACOMS": 4,
+  "WELCORP": 5,
+  "ACUTAAS": 6,
+  "PAYTM": 7,
+  "NAVINFLUOR": 8,
+  "FEDERALBNK": 9,
+  "KALYANKJIL": 10
+ }
+}

@@ -18,6 +18,7 @@ import SectorsV2 from "./SectorsV2";
 import ConfluenceV2 from "./ConfluenceV2";
 import ResultsV2 from "./ResultsV2";
 import ResilientV2 from "./ResilientV2";
+import MomentumV2 from "./MomentumV2";
 
 const API_BASE = import.meta.env.VITE_API_BASE ?? "http://127.0.0.1:8000";
 
@@ -895,11 +896,13 @@ function Shell() {
   // The reskinned Portfolio is now the default landing (/) as well as /v2.
   if (loc.pathname === "/" || loc.pathname === "/v2") return <PortfolioV2 />;
   if (loc.pathname === "/v2/booked") return <BookingV2 />;
-  if (loc.pathname === "/v2/mock") return <MockTradingV2 variant="checklist" />;
-  if (loc.pathname === "/v2/mock2") return <MockTradingV2 variant="turnaround" />;
   if (loc.pathname === "/v2/sectors") return <SectorsV2 />;
   if (loc.pathname === "/v2/common") return <ConfluenceV2 />;
   if (loc.pathname === "/v2/results") return <ResultsV2 />;
+  if (loc.pathname === "/v2/momentum") return <MomentumV2 />;
+  // Retired from the nav (Nav.js) but still routable so old links resolve:
+  if (loc.pathname === "/v2/mock") return <MockTradingV2 variant="checklist" />;
+  if (loc.pathname === "/v2/mock2") return <MockTradingV2 variant="turnaround" />;
   if (loc.pathname === "/v2/holding-up") return <ResilientV2 />;
   return (
     <div style={{ background: "#020617", minHeight: "100vh", color: "#f8fafc", padding: 24, fontFamily: "Inter, system-ui, sans-serif", boxSizing: "border-box" }}>

@@ -7,6 +7,7 @@ import React, { useState, useEffect } from "react";
 import axios from "axios";
 import { Link } from "react-router-dom";
 
+import Nav from "./Nav";
 const API_BASE = import.meta.env.VITE_API_BASE ?? "http://127.0.0.1:8000";
 export const FONTS = "https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=Inter:wght@400;500;600;700&display=swap";
 
@@ -306,7 +307,7 @@ export default function PortfolioV2() {
           <header className="top">
             <div className="brand">
               <h1>Portfolio</h1>
-              <nav className="nav"><Link className="on" to="/">Overview</Link><Link to="/v2/booked">Booking</Link><Link to="/v2/mock">Mock trading</Link><Link to="/v2/mock2">Mock trading 2</Link><Link to="/v2/sectors">Sectors</Link><Link to="/v2/common">Common picks</Link><Link to="/v2/results">Results</Link><Link to="/v2/holding-up">Holding up</Link></nav>
+              <Nav />
             </div>
             <div className="controls">
               <button className="icon" onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))} title="Toggle theme">◐</button>
@@ -410,7 +411,7 @@ export default function PortfolioV2() {
         <header className="top">
           <div className="brand">
             <h1>Portfolio</h1>
-            <nav className="nav"><Link className="on" to="/">Overview</Link><Link to="/v2/booked">Booking</Link><Link to="/v2/mock">Mock trading</Link><Link to="/v2/mock2">Mock trading 2</Link><Link to="/v2/sectors">Sectors</Link></nav>
+            <Nav />
           </div>
           <div className="controls">
             <div className="seg">

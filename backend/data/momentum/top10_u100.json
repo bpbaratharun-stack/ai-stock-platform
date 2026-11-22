@@ -1,0 +1,29 @@
+{
+ "version": 2,
+ "as_of": "2026-11-20",
+ "ranks": {
+  "LAURUSLABS": 1,
+  "ATHERENERG": 2,
+  "DIVISLAB": 3,
+  "LENSKART": 4,
+  "FEDERALBNK": 5,
+  "ICICIBANK": 6,
+  "TVSMOTOR": 7,
+  "KALYANKJIL": 8,
+  "UNIONBANK": 9,
+  "ETERNAL": 10
+ },
+ "prev_as_of": "2026-11-13",
+ "prev_ranks": {
+  "LAURUSLABS": 1,
+  "ATHERENERG": 2,
+  "DIVISLAB": 3,
+  "PAYTM": 4,
+  "FEDERALBNK": 5,
+  "KALYANKJIL": 6,
+  "ETERNAL": 7,
+  "MOTHERSON": 8,
+  "ICICIBANK": 9,
+  "TVSMOTOR": 10
+ }
+}

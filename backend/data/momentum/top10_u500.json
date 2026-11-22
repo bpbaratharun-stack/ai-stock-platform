@@ -1,0 +1,29 @@
+{
+ "version": 2,
+ "as_of": "2026-11-20",
+ "ranks": {
+  "SBC": 1,
+  "SHREEJISPG": 2,
+  "SANSERA": 3,
+  "ATHERENERG": 4,
+  "LAURUSLABS": 5,
+  "TFCILTD": 6,
+  "DIVISLAB": 7,
+  "RAYMOND": 8,
+  "RUBICON": 9,
+  "SHILPAMED": 10
+ },
+ "prev_as_of": "2026-11-13",
+ "prev_ranks": {
+  "SBC": 1,
+  "LAURUSLABS": 2,
+  "SHREEJISPG": 3,
+  "SANSERA": 4,
+  "SHILPAMED": 5,
+  "ATHERENERG": 6,
+  "DIVISLAB": 7,
+  "DIACABS": 8,
+  "SAILIFE": 9,
+  "RAYMOND": 10
+ }
+}

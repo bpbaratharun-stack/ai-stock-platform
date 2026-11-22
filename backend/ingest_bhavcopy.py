@@ -21,6 +21,11 @@ Step-by-step (the cautious way):
     3) python ingest_bhavcopy.py consolidate              # rebuild panel
     4) ... repeat step 2 for earlier chunks, then consolidate again
     python ingest_bhavcopy.py daily                       # nightly (UDiFF)
+
+NSE also trades the odd WEEKEND session (Diwali Muhurat: 2023-11-12, 2026-11-08).
+backfill skips Sat/Sun by default to keep long sweeps cheap — add --weekends to
+catch them. `daily` already does, so nightly runs pick one up on their own:
+    python ingest_bhavcopy.py backfill 2026-11-07 2026-11-09 --weekends
 """
 
 from __future__ import annotations
@@ -118,28 +123,51 @@ def download(s, d: date, debug: bool = False):
     return _fetch(s, url, d, debug)
 
 
-def backfill(start: date, end: date | None = None) -> None:
+def backfill(start: date, end: date | None = None, weekends: bool = False) -> None:
+    """Fetch each missing session in [start, end] into DAILY_DIR.
+
+    NSE serves a bhavcopy only for days it actually traded, so walking weekdays
+    is the cheap default for a long backfill. But it does hold the occasional
+    WEEKEND session — the Diwali Muhurat hour falls on a Saturday or Sunday
+    every few years (2023-11-12, 2026-11-08) — and a weekday-only walk can never
+    see those, so they stay missing from the panel for good and quietly skew
+    every weekly volume average that spans them.
+
+    Pass weekends=True to try Saturdays and Sundays as well. A weekend with no
+    session just fails the zip check like any holiday, so the cost is one cheap
+    request per extra day and such a miss is NOT counted as a gap.
+    daily_update() always passes it; for a manual run use --weekends.
+    """
     os.makedirs(DAILY_DIR, exist_ok=True)
     end = end or date.today()
     s = _session()
-    d, got, have, skip = start, 0, 0, 0
+    d, got, have, skip, extra, tried = start, 0, 0, 0, 0, 0
     while d <= end:
-        if d.weekday() < 5:
+        is_weekend = d.weekday() >= 5
+        if weekends or not is_weekend:
             out = os.path.join(DAILY_DIR, f"{d:%Y%m%d}.parquet")
             if os.path.exists(out):
                 have += 1
             else:
+                tried += 1 if not is_weekend else 0
                 df = download(s, d)
                 if df is not None and not df.empty:
                     df.to_parquet(out, index=False); got += 1
+                    if is_weekend:
+                        extra += 1
+                        print(f"  [backfill] weekend session found: {d} "
+                              f"({len(df):,} EQ rows) - special session, kept.")
                     time.sleep(SLEEP)
                 else:
-                    skip += 1
+                    if not is_weekend:
+                        skip += 1          # a quiet weekend is normal, not a gap
                     time.sleep(SLEEP / 2)
         d += timedelta(days=1)
-    print(f"[backfill {start}..{end}] new {got}, had {have}, skipped {skip} (holiday/blocked).")
-    if got == 0 and have == 0:
-        print("  Nothing downloaded — NSE may be blocking. Wait a few minutes, "
+    tail = f", incl. {extra} weekend session(s)" if extra else ""
+    print(f"[backfill {start}..{end}] new {got}, had {have}, "
+          f"skipped {skip} (holiday/blocked){tail}.")
+    if got == 0 and have == 0 and tried:
+        print("  Nothing downloaded - NSE may be blocking. Wait a few minutes, "
               "use a smaller range, or raise SLEEP.")
 
 
@@ -158,7 +186,9 @@ def consolidate() -> None:
 
 
 def daily_update() -> None:
-    backfill(date.today() - timedelta(days=6))
+    # weekends=True so a Muhurat session is picked up the same night it trades;
+    # the window is only 6 days, so this costs at most two extra requests.
+    backfill(date.today() - timedelta(days=6), weekends=True)
     consolidate()
 
 
@@ -180,11 +210,14 @@ if __name__ == "__main__":
     if cmd == "probe":
         probe(_d(a[1]))
     elif cmd == "backfill":
-        backfill(_d(a[1]) if len(a) > 1 else UDIFF_CUTOVER,
-                 _d(a[2]) if len(a) > 2 else None)
+        pos = [x for x in a[1:] if not x.startswith("--")]
+        backfill(_d(pos[0]) if pos else UDIFF_CUTOVER,
+                 _d(pos[1]) if len(pos) > 1 else None,
+                 weekends="--weekends" in a)
     elif cmd == "consolidate":
         consolidate()
     elif cmd == "daily":
         daily_update()
     else:
-        print("commands: probe <date> | backfill <start> [end] | consolidate | daily")
+        print("commands: probe <date> | backfill <start> [end] [--weekends] "
+              "| consolidate | daily")
