@@ -18,6 +18,7 @@ import SectorsV2 from "./SectorsV2";
 import ConfluenceV2 from "./ConfluenceV2";
 import ResultsV2 from "./ResultsV2";
 import ResilientV2 from "./ResilientV2";
+import QGLPV2 from "./QGLPV2";
 import MomentumV2 from "./MomentumV2";
 
 const API_BASE = import.meta.env.VITE_API_BASE ?? "http://127.0.0.1:8000";
@@ -904,6 +905,7 @@ function Shell() {
   if (loc.pathname === "/v2/mock") return <MockTradingV2 variant="checklist" />;
   if (loc.pathname === "/v2/mock2") return <MockTradingV2 variant="turnaround" />;
   if (loc.pathname === "/v2/holding-up") return <ResilientV2 />;
+  if (loc.pathname === "/v2/qglp") return <QGLPV2 />;
   return (
     <div style={{ background: "#020617", minHeight: "100vh", color: "#f8fafc", padding: 24, fontFamily: "Inter, system-ui, sans-serif", boxSizing: "border-box" }}>
       <div style={{ marginBottom: 20 }}>

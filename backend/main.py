@@ -1387,6 +1387,13 @@ def _scan_row(r, vcp_set: set | None = None) -> dict:
         "risk_pct": g("risk_pct", 1), "reward_near_pct": g("reward_near_pct", 1),
         "room_to_r4_pct": g("room_to_r4_pct", 1), "rr": g("rr", 2),
         "ext_above_base_pct": g("ext_above_base_pct", 1),
+        # Per-symbol recency. The scan snapshots each symbol's NEWEST bar, which for
+        # a suspended or delisted scrip is years old (WELSPUNIND: 2023-12-13 while
+        # the panel ran to 2026-11-13, still ranked with the best R:R on its tab).
+        # as_of describes the PANEL, not the row, so the row has to say for itself.
+        "last_bar": (str(r.get("last_bar")) if r.get("last_bar") is not None else None),
+        "stale_days": (int(r["stale_days"]) if pd.notna(r.get("stale_days")) else None),
+        "stale": bool(r.get("stale")) if pd.notna(r.get("stale")) else None,
     }
 
 
@@ -2303,6 +2310,150 @@ def momentum(top: int = Query(default=30, ge=5, le=100),
         CACHE.set(key, cached)
         _scan_disk_save(key, cached)
     return cached
+
+
+# ================================================================ QGLP + BMV
+# The only FUNDAMENTAL screen here. Quality/Growth/Longevity/Price, plus the
+# checklist's portfolio half: a position cap and the exit triggers, applied to
+# the book. Fundamentals come from a disk cache that tops up a slice per run,
+# because Yahoo rate-limits bursts and that block hits the price feed too.
+TTL_QGLP = 3600
+QGLP_PEG_DOUBT = {"low base", "one-off earnings?", "PEG artifact"}
+QGLP_MAX_WEIGHT = 10.0        # the checklist caps any single stock at 8-10%
+QGLP_MANUAL_CHECKS = [
+    "Is the sector growing faster than nominal GDP, and consolidating into 2-3 players?",
+    "Is the profit growth operating leverage, or one-off gains?",
+    "Capital allocation: reinvested at high incremental ROIC, returned via buyback/dividend, "
+    "or spent on unrelated diversification?",
+    "Has the company lost market share two years running? (the checklist's exit trigger)",
+]
+
+
+@app.get("/qglp", operation_id="qglp_screen")
+def qglp(top: int = Query(default=40, ge=5, le=200),
+         min_score: int = Query(default=3, ge=0, le=3)):
+    """QGLP + BMV fundamental screen, and the same yardstick applied to your book.
+
+    Q = ROE > 18% and Debt/Equity < 0.5 · G = 3-year profit CAGR > 15%
+    P = PEG < 1.5 or P/E at or below its own historical median.
+
+    Growth off a collapsed base and one-off earnings are flagged and excluded
+    rather than ranked top. Sector structure, capital allocation and market
+    share are NOT checked - they stay human judgement and are returned in
+    `manual_checks`. Descriptive, not advice."""
+    hit, cached = CACHE.get(f"qglp:{min_score}", TTL_QGLP)
+    if not hit:
+        cached = _scan_disk_load(f"qglp:{min_score}")
+        hit = cached is not None
+        if hit:
+            CACHE.set(f"qglp:{min_score}", cached)
+    if not hit:
+        import qglp_scan as qs
+        try:
+            cfg = qs.Cfg()
+            cfg.limit = 0            # serve from the cache; topping up is a CLI job
+            res = qs.build(cfg)
+        except FileNotFoundError:
+            raise HTTPException(503, "panel.parquet not found - run ingest_bhavcopy.py first.")
+        if res.empty:
+            raise HTTPException(503, "No fundamentals cached yet - run qglp_scan.py once.")
+
+        def row(r):
+            def g(k, nd=2):
+                v = r.get(k)
+                return round(float(v), nd) if pd.notna(v) and v is not None else None
+            return {"symbol": r["symbol"], "sector": r.get("sector"), "industry": r.get("industry"),
+                    "mcap_cr": g("mcap_cr", 0), "close": g("close"),
+                    "roe": g("roe", 1), "de": g("de", 2), "cagr3": g("cagr3", 1),
+                    "pe": g("pe", 1), "median_pe": g("median_pe", 1), "peg": g("peg", 2),
+                    "rev_growth": g("rev_growth", 1), "base_share": g("base_share", 1),
+                    "q_pass": bool(r["q_pass"]), "g_pass": bool(r["g_pass"]),
+                    "p_pass": bool(r["p_pass"]), "score": int(r["score"]),
+                    "cheap_by": r.get("cheap_by"), "flags": list(r.get("flags") or []),
+                    "is_financial": bool(r.get("is_financial"))}
+
+        scored = res[res["score"] >= min_score]
+        by_sym = {r["symbol"]: r for _, r in res.iterrows()}
+
+        # --- the checklist's portfolio half, on the actual book -------------
+        holdings = []
+        try:
+            positions = [p for p in load_holdings()["positions"]
+                         if str(p.get("exchange", "NSE")).upper() == "NSE"]
+        except HTTPException:
+            positions = []
+        if positions:
+            prices = fetch_last_prices([p["symbol"] for p in positions])
+            vals, total = {}, 0.0
+            for p in positions:
+                sym = str(p["symbol"]).upper()
+                px = prices.get(sym)
+                last = px["last"] if px else float(p.get("avg_price", 0))
+                v = float(p.get("qty", 0)) * last
+                vals[sym.replace(".NS", "").replace(".BO", "")] = v
+                total += v
+            total = total or 1.0
+            for disp, v in sorted(vals.items(), key=lambda x: -x[1]):
+                f = by_sym.get(disp)
+                weight = round(v / total * 100, 1)
+                breaches = []
+                if weight > QGLP_MAX_WEIGHT:
+                    breaches.append(f"position {weight}% exceeds the {QGLP_MAX_WEIGHT:.0f}% cap")
+                roe = float(f["roe"]) if f is not None and pd.notna(f.get("roe")) else None
+                peg = float(f["peg"]) if f is not None and pd.notna(f.get("peg")) else None
+                is_fin = bool(f.get("is_financial")) if f is not None else False
+                flags = set(f.get("flags") or []) if f is not None else set()
+                # Don't fire an exit trigger off arithmetic the screen itself
+                # distrusts - a PEG computed on a collapsed base year says
+                # nothing about the valuation either way.
+                # A PEG built on a collapsed base year or one-off earnings says
+                # nothing about the valuation, so it cannot fire the trigger.
+                # ROE is reported directly - none of that touches it.
+                peg_unreliable = bool(flags & QGLP_PEG_DOUBT)
+                if peg is not None and peg > qs.EXIT_PEG and not peg_unreliable:
+                    breaches.append(f"PEG {peg} above {qs.EXIT_PEG} - euphoric valuation")
+                if roe is not None and roe < qs.EXIT_ROE:
+                    if is_fin:
+                        # The checklist's own caveat: ROE and D/E thresholds are
+                        # built for operating companies, not for lenders.
+                        breaches.append(f"ROE {roe}% below {qs.EXIT_ROE:.0f}% - but a lender, "
+                                        f"where ROE does not stand in for ROIC")
+                    else:
+                        breaches.append(f"ROE {roe}% below {qs.EXIT_ROE:.0f}% (stands in for ROIC)")
+                holdings.append({
+                    "symbol": disp, "value_inr": round(v, 2), "weight_pct": weight,
+                    "roe": roe, "de": (float(f["de"]) if f is not None and pd.notna(f.get("de")) else None),
+                    "cagr3": (float(f["cagr3"]) if f is not None and pd.notna(f.get("cagr3")) else None),
+                    "pe": (float(f["pe"]) if f is not None and pd.notna(f.get("pe")) else None),
+                    "peg": peg,
+                    "score": (int(f["score"]) if f is not None else None),
+                    "has_data": f is not None,
+                    "flags": sorted(flags), "is_financial": is_fin,
+                    "breaches": breaches,
+                })
+
+        n_data = int((res[["roe", "cagr3", "pe"]].notna().any(axis=1)).sum())
+        cached = {
+            "as_of": str(pd.Timestamp.now().date()),
+            "coverage": {"universe": int(len(res)), "with_data": n_data,
+                         "pass_all_three": int((res["score"] == 3).sum()),
+                         "pct_covered": round(n_data / max(len(res), 1) * 100, 1)},
+            "thresholds": {"roe_min": qs.ROE_MIN, "de_max": qs.DE_MAX, "cagr_min": qs.CAGR_MIN,
+                           "peg_max": qs.PEG_MAX, "max_weight": QGLP_MAX_WEIGHT,
+                           "exit_peg": qs.EXIT_PEG, "exit_roe": qs.EXIT_ROE},
+            "rows": [row(r) for _, r in scored.head(200).iterrows()],
+            "holdings": holdings,
+            "manual_checks": QGLP_MANUAL_CHECKS,
+            "note": ("Fundamentals from yfinance, cached. Coverage is partial - Yahoo refuses "
+                     "bulk requests, so the cache fills a slice at a time (run qglp_scan.py "
+                     "again to widen it). A stock missing here is missing DATA, not quality."),
+            "disclaimer": DISCLAIMER,
+        }
+        CACHE.set(f"qglp:{min_score}", cached)
+        _scan_disk_save(f"qglp:{min_score}", cached)
+    out = dict(cached)
+    out["rows"] = cached["rows"][:top]
+    return out
 
 
 def _reduce_holding(sym: str, exch: str, qty: float):

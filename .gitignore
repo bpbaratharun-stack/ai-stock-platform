@@ -12,12 +12,16 @@ backend/data/holdings.json
 backend/data/booked.json
 # Paper-trading (mock) book — personal, keep out of git
 backend/data/paper_trades.json
+# Pending pivot watches — personal, keep out of git
+backend/data/watchlist.json
 
 # Derived sector lookup cache (yfinance)
 backend/data/sector_cache.json
 
 # Derived scan cache (regenerated from panel.parquet) and winner-study output
 backend/data/scan_cache/
+# yfinance fundamentals, re-fetched by qglp_scan.py a slice at a time
+backend/data/fundamentals_cache.json
 backend/data/weekly_winners.csv
 
 # Regenerated from the NSE bhavcopy by ingest_bhavcopy.py — 177 MB of derived
