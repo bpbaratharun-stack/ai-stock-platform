@@ -71,6 +71,10 @@ RS_CR = 1e7            # 1 crore in rupees
 STRICT_NEAR_FRAC = 0.90
 STRICT_TOUCHES = 3
 HORIZON_W = 12         # holding horizon in weeks
+# Indian delivery round trip: 0.1% buy STT + 0.1% sell STT + stamp duty +
+# exchange fees + opening slippage. Charged to the signal AND to the
+# benchmark, or the comparison flatters whichever side is quoted gross.
+ROUND_TRIP_COST_PCT = 0.50
 
 
 # --------------------------------------------------------------------------- #
@@ -111,7 +115,7 @@ def add_features(wk: pd.DataFrame) -> pd.DataFrame:
     # ~12-week forward return, entering next week's open (matches the eval entry)
     nxt_open = g["open"].shift(-1)
     fwd_close = g["close"].shift(-HORIZON_W)
-    wk["fwd_hold"] = (fwd_close / nxt_open - 1) * 100
+    wk["fwd_hold"] = (fwd_close / nxt_open - 1) * 100 - ROUND_TRIP_COST_PCT
 
     return wk
 
@@ -127,18 +131,24 @@ def universe_mask(wk: pd.DataFrame, cfg) -> pd.Series:
     return m.fillna(False)
 
 
-def _pullbacks(closes: np.ndarray, min_depth: float = 3.0) -> list[float]:
+def _pullbacks_hl(highs: np.ndarray, lows: np.ndarray,
+                  min_depth: float = 3.0) -> list[float]:
     """Successive pullback depths (%) inside a base, oldest -> newest: the
     drawdown from each running high to the trough before the next new high.
-    A genuine VCP shows these getting SHALLOWER (e.g. 25 -> 12 -> 6)."""
-    out, run_max, trough = [], closes[0], closes[0]
-    for c in closes[1:]:
-        if c >= run_max:
+    A genuine VCP shows these getting SHALLOWER (e.g. 25 -> 12 -> 6).
+
+    Measured peak-to-trough on weekly HIGHS and LOWS, not on Friday closes.
+    Closes erase the intra-week shakeout that is the whole point of the
+    pattern: a week that trades down 14% and closes flat is a 0% pullback
+    on closes and a 14% one here."""
+    out, run_max, trough = [], highs[0], lows[0]
+    for h, l in zip(highs[1:], lows[1:]):
+        if h >= run_max:
             if trough < run_max:
                 out.append((run_max - trough) / run_max * 100)
-            run_max, trough = c, c
+            run_max, trough = h, l
         else:
-            trough = min(trough, c)
+            trough = min(trough, l)
     if trough < run_max:
         out.append((run_max - trough) / run_max * 100)
     return [d for d in out if d >= min_depth]           # ignore sub-noise wiggles
@@ -189,7 +199,7 @@ def scan_symbol(arr, cfg, results_dates=None):
         # topped. Always MEASURED; only ENFORCED under --strict. The loose test
         # alone (one "range fell" inequality) lets straight V-runs and even
         # EXPANDING bases through, so the verdict rides along on every row.
-        pulls = _pullbacks(cl[t - L:t])
+        pulls = _pullbacks_hl(win_hi, win_lo)
         true_vcp = bool(
             len(pulls) >= cfg.min_pullbacks
             and all(pulls[i] > pulls[i + 1] for i in range(len(pulls) - 1))
@@ -250,10 +260,10 @@ def scan_symbol(arr, cfg, results_dates=None):
 
         held_hi = hi[t + 1:exit_idx + 1]
         held_lo = lo[t + 1:exit_idx + 1]
-        rule_pct = (cl[exit_idx] / entry - 1) * 100
+        rule_pct = (cl[exit_idx] / entry - 1) * 100 - ROUND_TRIP_COST_PCT
         mfe = (held_hi.max() / entry - 1) * 100
         mae = (held_lo.min() / entry - 1) * 100
-        hold12 = ((cl[t + HORIZON_W] / entry - 1) * 100
+        hold12 = ((cl[t + HORIZON_W] / entry - 1) * 100 - ROUND_TRIP_COST_PCT
                   if (t + HORIZON_W) <= (n - 1) else np.nan)
 
         trades.append({
@@ -300,6 +310,9 @@ def print_backtest(trades: pd.DataFrame, benchmark_by_week: pd.Series):
     print(f"  closed trades          : {len(closed)}   "
           f"(open/unresolved: {len(trades) - len(closed)})")
     print(f"  distinct signal weeks  : {n_weeks}   <-- the real sample size")
+    if n_weeks < 20:
+        print(f"  ** {n_weeks} weeks is not a sample. Any edge printed below is "
+              f"noise; tighter gates buy precision you cannot verify. **")
     if closed.empty:
         print("  no closed trades to evaluate.")
         return
@@ -390,7 +403,9 @@ def run(cfg):
 
     results_map = load_results_map()
     if results_map:
-        print(f"  earnings dates loaded for {len(results_map)} symbols "
+        with_dates = sum(1 for v in results_map.values() if v)
+        print(f"  earnings dates loaded for {with_dates} symbols "
+              f"({len(results_map) - with_dates} cached with an empty date list) "
               f"(nse_results_dates.json)")
     else:
         print("  NOTE: no earnings-date cache — run nse_results_dates.py to enable "
@@ -410,6 +425,17 @@ def run(cfg):
 
     print(f"  {df['symbol'].nunique():,} symbols, weekly through {wk_end} "
           f"({days} trading days{'  ** PARTIAL **' if partial else ''})")
+
+    # Context only. Breadth as a hard entry gate tested flat, so it is
+    # reported and not enforced - it tells you what kind of tape produced
+    # this week's list, which the list itself cannot say.
+    liquid = tsnap[(tsnap["med_turnover"] >= cfg.min_turnover_cr * RS_CR)
+                   & (tsnap["close"] >= cfg.min_price)
+                   & (tsnap["n_weeks"] >= cfg.min_weeks)]
+    breadth = ((liquid["close"] > liquid["sma30"]).mean() * 100
+               if not liquid.empty else 0.0)
+    print(f"  market breadth         : {breadth:.1f}% of {len(liquid):,} liquid "
+          f"stocks above their 30w SMA")
     print(f"  universe (this week)   : {int(tsnap['universe_pass'].sum())} stocks "
           f"pass the gates")
     if partial:
@@ -428,6 +454,10 @@ def run(cfg):
     if not this_week.empty:
         this_week = this_week.sort_values("adtv_cr", ascending=False)
         this_week.insert(2, "week_ending", str(wk_end))
+        # None -> "unknown" for OUTPUT ONLY. The backtest frames keep the tri-state,
+        # so an unknown is excluded from the earnings split, not counted as False.
+        this_week["near_results"] = ["unknown" if v is None or pd.isna(v) else bool(v)
+                                     for v in this_week["near_results"]]
         this_week.to_csv(out_path, index=False)
     else:
         pd.DataFrame(columns=["symbol", "week", "close"]).to_csv(out_path, index=False)
@@ -457,7 +487,7 @@ def run(cfg):
 def main():
     p = argparse.ArgumentParser(description="VCP / Weinstein Stage-2 weekly breakout screen + backtest.")
     p.add_argument("--backtest", action="store_true", help="Evaluate the rule on all history and exit-summarise.")
-    p.add_argument("--min-turnover-cr", type=float, default=2.0, help="Min median weekly traded value, Rs cr (default 2).")
+    p.add_argument("--min-turnover-cr", type=float, default=2.0, help="Min median WEEKLY traded value, Rs cr (default 2; to_weekly SUMS turnover, so 2 cr/wk is only ~40L/day).")
     p.add_argument("--min-price", type=float, default=30.0, help="Min close price (default 30).")
     p.add_argument("--min-weeks", type=int, default=60, help="Min weeks listed (default 60).")
     p.add_argument("--base-len", type=int, default=20, help="Base lookback window in weeks, 8-40 per spec "
@@ -473,7 +503,7 @@ def main():
     p.add_argument("--max-final-pullback", type=float, default=10.0, help="Max depth %% of the LAST pullback before breakout (default 10).")
     p.add_argument("--min-vol-mult", type=float, default=1.5, help="Breakout volume vs 20w avg (default 1.5).")
     p.add_argument("--min-close-strength", type=float, default=0.6, help="Close position in weekly range, 0-1 (default 0.6).")
-    p.add_argument("--max-ext-mult", type=float, default=1.25, help="Max close as multiple of base high (default 1.25).")
+    p.add_argument("--max-ext-mult", type=float, default=1.08, help="Max close as multiple of base high (default 1.08 = +8%%; a breakout already +25%% past the pivot is not an entry).")
     p.add_argument("--complete-weeks-only", action="store_true", help="Skip the latest week unless it has finished (its Friday has passed). Holiday-shortened weeks still count as complete.")
     p.add_argument("--include-etfs", action="store_true", help="Do not exclude ETFs/index funds.")
     p.add_argument("--outdir", type=Path, default=HERE / "data", help="Output directory.")
