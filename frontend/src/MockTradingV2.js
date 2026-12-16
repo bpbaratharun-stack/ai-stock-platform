@@ -8,7 +8,7 @@ import React, { useState, useEffect, useCallback } from "react";
 import axios from "axios";
 import { Link } from "react-router-dom";
 import Nav from "./Nav";
-import { FONTS, PF2_CSS } from "./PortfolioV2";
+import { FONTS, PF2_CSS, usePfTheme } from "./PortfolioV2";
 
 const API_BASE = import.meta.env.VITE_API_BASE ?? "http://127.0.0.1:8000";
 const inr = (v) => "₹" + Math.round(v).toLocaleString("en-IN");
@@ -41,7 +41,7 @@ export default function MockTradingV2({ variant = "checklist" }) {
   const [book, setBook] = useState(null);
   const [minRr, setMinRr] = useState(2);
   const [size, setSize] = useState(100000);
-  const [theme, setTheme] = useState("light");
+  const [theme, setTheme] = usePfTheme();
   const [busy, setBusy] = useState(null);          // id/symbol currently mutating
   const [msg, setMsg] = useState(null);
 
@@ -109,7 +109,7 @@ export default function MockTradingV2({ variant = "checklist" }) {
             <Nav />
           </div>
           <div className="controls">
-            <button className="icon" onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))} title="Toggle theme">◐</button>
+            <button className="icon" onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))} title="Toggle theme">{theme === "dark" ? "☀ Light" : "☾ Dark"}</button>
             <Link className="icon" to="/profile" title="Research terminal">Research</Link>
           </div>
         </header>

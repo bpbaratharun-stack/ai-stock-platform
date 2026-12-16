@@ -8,7 +8,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import axios from "axios";
 import { Link } from "react-router-dom";
-import { FONTS, PF2_CSS } from "./PortfolioV2";
+import { FONTS, PF2_CSS, usePfTheme } from "./PortfolioV2";
 import Nav from "./Nav";
 import API_BASE from "./apiBase";
 const inr = (v) => "₹" + Math.round(v).toLocaleString("en-IN");
@@ -19,7 +19,7 @@ export default function QGLPV2() {
   const [err, setErr] = useState(null);
   const [minScore, setMinScore] = useState(3);
   const [tab, setTab] = useState("screen");
-  const [theme, setTheme] = useState("light");
+  const [theme, setTheme] = usePfTheme();
 
   useEffect(() => {
     const l = document.createElement("link"); l.rel = "stylesheet"; l.href = FONTS;
@@ -191,7 +191,7 @@ export default function QGLPV2() {
             <Nav />
           </div>
           <div className="controls">
-            <button className="icon" onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))} title="Toggle theme">◐</button>
+            <button className="icon" onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))} title="Toggle theme">{theme === "dark" ? "☀ Light" : "☾ Dark"}</button>
             <Link className="icon" to="/profile" title="Research terminal">Research</Link>
           </div>
         </header>

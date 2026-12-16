@@ -7,7 +7,7 @@ import React, { useState, useEffect, useCallback } from "react";
 import axios from "axios";
 import { Link } from "react-router-dom";
 import Nav from "./Nav";
-import { FONTS, PF2_CSS } from "./PortfolioV2";
+import { FONTS, PF2_CSS, usePfTheme } from "./PortfolioV2";
 
 const API_BASE = import.meta.env.VITE_API_BASE ?? "http://127.0.0.1:8000";
 const EMPTY = { symbol: "", exchange: "NSE", qty: "", buy_price: "", sell_price: "", date: "", note: "", reduce_holding: true };
@@ -20,7 +20,7 @@ export default function BookingV2() {
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState(null);
   const [disp, setDisp] = useState("INR");
-  const [theme, setTheme] = useState("light");
+  const [theme, setTheme] = usePfTheme();
 
   useEffect(() => {
     const l = document.createElement("link"); l.rel = "stylesheet"; l.href = FONTS;
@@ -92,7 +92,7 @@ export default function BookingV2() {
             <div className="seg">
               {["INR", "USD"].map((x) => <button key={x} className={disp === x ? "on" : ""} onClick={() => setDisp(x)}>{x === "INR" ? "₹ INR" : "$ USD"}</button>)}
             </div>
-            <button className="icon" onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))} title="Toggle theme">◐</button>
+            <button className="icon" onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))} title="Toggle theme">{theme === "dark" ? "☀ Light" : "☾ Dark"}</button>
             <Link className="icon" to="/profile" title="Research terminal">Research</Link>
           </div>
         </header>

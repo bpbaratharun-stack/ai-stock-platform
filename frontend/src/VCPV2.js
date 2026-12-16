@@ -8,7 +8,7 @@ import React, { useState, useEffect, useCallback, useMemo } from "react";
 import axios from "axios";
 import { Link } from "react-router-dom";
 import Nav from "./Nav";
-import { FONTS, PF2_CSS } from "./PortfolioV2";
+import { FONTS, PF2_CSS, usePfTheme } from "./PortfolioV2";
 
 const API_BASE = import.meta.env.VITE_API_BASE ?? "http://127.0.0.1:8000";
 const pct = (v, d = 1) => (v == null ? "—" : `${v >= 0 ? "+" : ""}${Number(v).toFixed(d)}%`);
@@ -19,7 +19,7 @@ export default function VCPV2() {
   const [err, setErr] = useState(null);
   const [week, setWeek] = useState(null);
   const [onlyTrue, setOnlyTrue] = useState(false);
-  const [theme, setTheme] = useState("light");
+  const [theme, setTheme] = usePfTheme();
 
   useEffect(() => {
     const l = document.createElement("link"); l.rel = "stylesheet"; l.href = FONTS;
@@ -113,7 +113,7 @@ export default function VCPV2() {
             <Nav />
           </div>
           <div className="controls">
-            <button className="icon" onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))} title="Toggle theme">◐</button>
+            <button className="icon" onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))} title="Toggle theme">{theme === "dark" ? "☀ Light" : "☾ Dark"}</button>
             <Link className="icon" to="/profile" title="Research terminal">Research</Link>
           </div>
         </header>

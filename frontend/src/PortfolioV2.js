@@ -1,6 +1,6 @@
 /**
  * PortfolioV2 — Snowball-inspired clean reskin of the portfolio view.
- * Light-default (dark toggle), deep-teal accent, serif hero numbers (Fraunces).
+ * "Midnight" look: dark-default (light toggle), violet/cyan accent, Space Grotesk numerals.
  * Consumes the existing endpoints; the classic dark dashboard is untouched.
  */
 import React, { useState, useEffect } from "react";
@@ -9,10 +9,24 @@ import { Link } from "react-router-dom";
 
 import Nav from "./Nav";
 const API_BASE = import.meta.env.VITE_API_BASE ?? "http://127.0.0.1:8000";
-export const FONTS = "https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=Inter:wght@400;500;600;700&display=swap";
+export const FONTS = "https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap";
 
-const SECTOR_COLORS = ["#0E7C71", "#3B6FE0", "#C77A12", "#5E63C9", "#8A94A3",
-  "#0E9AA7", "#B2506E", "#2FA36B", "#9A7BD1", "#D98C3A", "#4C9F70", "#7C8794"];
+// Theme shared by every v2 page: dark by default, remembered across tabs and reloads.
+const THEME_KEY = "pfTheme";
+export function usePfTheme() {
+  const [theme, setThemeRaw] = useState(() => {
+    try { return localStorage.getItem(THEME_KEY) || "dark"; } catch { return "dark"; }
+  });
+  const setTheme = (v) => setThemeRaw((prev) => {
+    const next = typeof v === "function" ? v(prev) : v;
+    try { localStorage.setItem(THEME_KEY, next); } catch {}
+    return next;
+  });
+  return [theme, setTheme];
+}
+
+const SECTOR_COLORS = ["#7C6CF2", "#22B8D8", "#F2A93B", "#2BC48A", "#E2607A", "#5B8DEF",
+  "#B57BE8", "#14A3A3", "#D9824A", "#8B95A7", "#4FB06D", "#C85FB0"];
 
 // ---- tiny chart maths ------------------------------------------------------
 function arc(cx, cy, r, rin, a1, a2) {
@@ -60,64 +74,81 @@ function linePts(vals, W, H, pad) {
 }
 
 export const PF2_CSS = `
-.pf{--bg:#F4F6F8;--panel:#FFFFFF;--panel2:#FAFBFC;--line:#E6E9EF;--line2:#EEF1F5;
-  --ink:#14202E;--muted:#65717F;--faint:#98A2AF;--brand:#0E7C71;--brandbg:#E4F2EF;
-  --pos:#0FA05A;--posbg:#E7F6EE;--neg:#E14742;--negbg:#FCEBEA;--warn:#B9770B;--warnbg:#FBF1DE;
-  --sh:0 1px 2px rgba(20,32,46,.04),0 6px 20px rgba(20,32,46,.05);
-  --ser:"Fraunces",Georgia,serif;--sans:"Inter",system-ui,sans-serif;
-  background:var(--bg);color:var(--ink);font-family:var(--sans);min-height:100vh;font-size:14px;line-height:1.5}
-.pf[data-pf-theme="dark"]{--bg:#0C0F14;--panel:#151A21;--panel2:#1A2029;--line:#242C37;--line2:#1E2530;
-  --ink:#E9EEF4;--muted:#9AA6B4;--faint:#697585;--brand:#2FBFAE;--brandbg:rgba(47,191,174,.14);
-  --pos:#31C777;--posbg:rgba(49,199,119,.13);--neg:#F0736E;--negbg:rgba(240,115,110,.13);--warn:#E3A44A;--warnbg:rgba(227,164,74,.13);
-  --sh:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.28)}
+/* "Midnight" look (Dec 2026): dark by default, violet/cyan accent, Plus Jakarta Sans +
+   Space Grotesk numerals, glass sticky header. Class names are unchanged from v2, so
+   every page that uses PF2_CSS picks this up. Theme choice persists (usePfTheme). */
+.pf{--bg:#F3F4F8;--panel:#FFFFFF;--panel2:#F7F8FB;--line:#E2E5EE;--line2:#ECEEF4;
+  --ink:#121522;--muted:#5D6475;--faint:#979DAC;--brand:#5B4BE0;--brand2:#0EA5C6;--brandbg:#ECEAFD;
+  --pos:#0E9F6E;--posbg:#E3F6EE;--neg:#E33B52;--negbg:#FDE9EC;--warn:#B7791F;--warnbg:#FBF0DC;
+  --glow:rgba(91,75,224,.10);--glow2:rgba(14,165,198,.08);
+  --sh:0 1px 2px rgba(18,21,34,.04),0 10px 30px rgba(18,21,34,.06);
+  --ser:"Space Grotesk","Plus Jakarta Sans",system-ui,sans-serif;--sans:"Plus Jakarta Sans",system-ui,sans-serif;
+  background-color:var(--bg);color:var(--ink);font-family:var(--sans);min-height:100vh;font-size:14px;line-height:1.5;
+  background-image:radial-gradient(1100px 520px at 8% -12%,var(--glow),transparent 62%),radial-gradient(900px 460px at 100% -8%,var(--glow2),transparent 60%);
+  background-attachment:fixed;-webkit-font-smoothing:antialiased}
+.pf[data-pf-theme="dark"]{--bg:#090B10;--panel:#11141B;--panel2:#161A23;--line:#232937;--line2:#1B202B;
+  --ink:#ECEFF6;--muted:#9299AB;--faint:#606879;--brand:#8F80FF;--brand2:#4CC9F0;--brandbg:rgba(143,128,255,.15);
+  --pos:#2BD99F;--posbg:rgba(43,217,159,.12);--neg:#FF5D73;--negbg:rgba(255,93,115,.13);--warn:#FFB547;--warnbg:rgba(255,181,71,.13);
+  --glow:rgba(143,128,255,.16);--glow2:rgba(76,201,240,.09);
+  --sh:0 1px 0 rgba(255,255,255,.03) inset,0 12px 32px rgba(0,0,0,.35)}
 .pf *{box-sizing:border-box}
-.pf .wrap{max-width:1120px;margin:0 auto;padding:26px 24px 64px}
+.pf ::selection{background:var(--brandbg)}
+.pf .wrap{max-width:1180px;margin:0 auto;padding:18px 24px 64px}
 .pf .num{font-variant-numeric:tabular-nums}
 .pf .pos{color:var(--pos)}.pf .neg{color:var(--neg)}
-.pf .eyebrow{font-size:11px;letter-spacing:.09em;text-transform:uppercase;color:var(--faint);font-weight:600}
-.pf .top{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:22px;flex-wrap:wrap}
-.pf .brand{display:flex;align-items:baseline;gap:12px}
-.pf .brand h1{font-family:var(--ser);font-weight:500;font-size:26px;margin:0;letter-spacing:-.01em}
+.pf .eyebrow{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--faint);font-weight:700}
+.pf .top{position:sticky;top:12px;z-index:30;display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:22px;flex-wrap:wrap;
+  padding:9px 10px 9px 14px;border:1px solid var(--line);border-radius:16px;box-shadow:var(--sh);
+  background:color-mix(in srgb,var(--panel) 74%,transparent);backdrop-filter:blur(14px) saturate(1.5);-webkit-backdrop-filter:blur(14px) saturate(1.5)}
+.pf .brand{display:flex;align-items:center;gap:14px;flex-wrap:wrap;min-width:0}
+.pf .brand::before{content:"";flex:none;width:30px;height:30px;border-radius:9px;
+  background:conic-gradient(from 220deg,var(--brand),var(--brand2),var(--brand));
+  box-shadow:0 0 0 1px color-mix(in srgb,var(--brand) 40%,transparent),0 6px 18px color-mix(in srgb,var(--brand) 40%,transparent);
+  -webkit-mask:linear-gradient(#000 0 0);mask:linear-gradient(#000 0 0)}
+.pf .brand h1{font-family:var(--ser);font-weight:700;font-size:18px;margin:0;letter-spacing:-.02em;white-space:nowrap}
 .pf .brand .as{color:var(--muted);font-size:12.5px}
-.pf .controls{display:flex;align-items:center;gap:8px}
-.pf .seg{display:inline-flex;background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:3px}
-.pf .seg button{border:0;background:transparent;color:var(--muted);font:inherit;font-weight:600;font-size:12px;padding:5px 13px;border-radius:999px;cursor:pointer}
-.pf .seg button.on{background:var(--panel);color:var(--ink);box-shadow:0 1px 2px rgba(20,32,46,.08)}
-.pf .icon{height:34px;min-width:34px;padding:0 10px;border-radius:9px;border:1px solid var(--line);background:var(--panel);color:var(--muted);cursor:pointer;display:inline-grid;place-items:center;font-size:13px;font-weight:600;text-decoration:none}
-.pf .icon:hover{color:var(--ink)}
-.pf .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:var(--sh)}
+.pf .controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pf .seg{display:inline-flex;background:var(--panel2);border:1px solid var(--line);border-radius:11px;padding:3px}
+.pf .seg button{border:0;background:transparent;color:var(--muted);font:inherit;font-weight:600;font-size:12px;padding:5px 12px;border-radius:8px;cursor:pointer;transition:color .15s,background .15s}
+.pf .seg button.on{background:var(--panel);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.pf .icon{height:34px;min-width:34px;padding:0 11px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);color:var(--muted);cursor:pointer;display:inline-grid;place-items:center;font:inherit;font-size:12.5px;font-weight:600;text-decoration:none;transition:color .15s,border-color .15s,background .15s}
+.pf .icon:hover{color:var(--ink);border-color:color-mix(in srgb,var(--brand) 45%,var(--line))}
+.pf .panel{background:var(--panel);border:1px solid var(--line);border-radius:18px;box-shadow:var(--sh);transition:border-color .2s}
+.pf .panel:hover{border-color:color-mix(in srgb,var(--brand) 22%,var(--line))}
 .pf .grid{display:grid;gap:16px}
-.pf .hero{display:grid;grid-template-columns:1.05fr 1fr;gap:8px;padding:22px 24px;margin-bottom:16px}
-.pf .hero .lbl{color:var(--muted);font-size:12.5px;margin-bottom:6px}
-.pf .hero .big{font-family:var(--ser);font-weight:500;font-size:46px;line-height:1;letter-spacing:-.02em}
+.pf .hero{display:grid;grid-template-columns:1.05fr 1fr;gap:8px;padding:24px 26px;margin-bottom:16px;position:relative;overflow:hidden;
+  background:linear-gradient(135deg,color-mix(in srgb,var(--brand) 13%,var(--panel)) 0%,var(--panel) 55%,color-mix(in srgb,var(--brand2) 8%,var(--panel)) 100%)}
+.pf .hero .lbl{color:var(--muted);font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;margin-bottom:8px}
+.pf .hero .big{font-family:var(--ser);font-weight:600;font-size:50px;line-height:1;letter-spacing:-.035em;font-variant-numeric:tabular-nums}
 .pf .hero .ret{display:flex;align-items:center;gap:10px;margin-top:14px;flex-wrap:wrap}
-.pf .pill{display:inline-flex;align-items:center;gap:6px;font-weight:600;font-size:13px;padding:4px 10px;border-radius:999px}
+.pf .pill{display:inline-flex;align-items:center;gap:6px;font-weight:700;font-size:12.5px;padding:4px 10px;border-radius:999px}
 .pf .pill.up{background:var(--posbg);color:var(--pos)}.pf .pill.down{background:var(--negbg);color:var(--neg)}
-.pf .hero .sub{color:var(--muted);font-size:12.5px;margin-top:14px;display:flex;gap:20px;flex-wrap:wrap}
-.pf .hero .sub b{color:var(--ink);font-weight:600}
+.pf .hero .sub{color:var(--muted);font-size:12.5px;margin-top:16px;display:flex;gap:20px;flex-wrap:wrap}
+.pf .hero .sub b{color:var(--ink);font-weight:700}
 .pf .chartwrap{align-self:stretch;display:flex;flex-direction:column;justify-content:flex-end;min-width:0}
 .pf .legend{display:flex;gap:16px;justify-content:flex-end;font-size:11.5px;color:var(--muted);margin-bottom:4px}
-.pf .legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px}
+.pf .legend i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:6px}
 .pf .kpis{grid-template-columns:repeat(4,1fr);margin-bottom:16px}
-.pf .kpi{padding:16px 18px}
-.pf .kpi .lbl{color:var(--muted);font-size:11.5px;font-weight:600}
-.pf .kpi .v{font-size:22px;font-weight:600;margin-top:9px;letter-spacing:-.01em}
-.pf .kpi .m{font-size:12px;color:var(--muted);margin-top:5px}
-.pf .alert{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:14px 18px;margin-bottom:16px;border-color:color-mix(in srgb,var(--neg) 34%,var(--line))}
-.pf .alert .hd{display:flex;align-items:center;gap:9px;font-weight:600;color:var(--neg)}
-.pf .alert .dot{width:8px;height:8px;border-radius:50%;background:var(--neg)}
+.pf .kpi{padding:16px 18px;position:relative;overflow:hidden}
+.pf .kpi::before{content:"";position:absolute;left:18px;right:18px;top:0;height:2px;border-radius:0 0 2px 2px;background:linear-gradient(90deg,var(--brand),var(--brand2));opacity:.55}
+.pf .kpi .lbl{color:var(--muted);font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase}
+.pf .kpi .v{font-family:var(--ser);font-size:24px;font-weight:600;margin-top:8px;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.pf .kpi .m{font-size:12px;color:var(--muted);margin-top:4px}
+.pf .alert{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:14px 18px;margin-bottom:16px;border-color:color-mix(in srgb,var(--neg) 34%,var(--line));background:linear-gradient(90deg,var(--negbg),var(--panel) 45%)}
+.pf .alert .hd{display:flex;align-items:center;gap:9px;font-weight:700;color:var(--neg)}
+.pf .alert .dot{width:8px;height:8px;border-radius:50%;background:var(--neg);box-shadow:0 0 0 4px var(--negbg)}
 .pf .alert .desc{color:var(--muted);font-size:13px}
 .pf .chips{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}
-.pf .chip{font-size:11.5px;font-weight:600;padding:3px 9px;border-radius:7px;background:var(--negbg);color:var(--neg)}
+.pf .chip{font-size:11.5px;font-weight:700;padding:3px 9px;border-radius:8px;background:var(--negbg);color:var(--neg)}
 .pf .chip.more{background:var(--panel2);color:var(--muted)}
 .pf .two{grid-template-columns:1fr 1fr;margin-bottom:16px}
 .pf .cardh{display:flex;align-items:center;justify-content:space-between;padding:16px 20px 12px}
-.pf .cardh h3{margin:0;font-size:14.5px;font-weight:600;letter-spacing:-.01em}
+.pf .cardh h3,.pf .tbl-h h3{margin:0;font-family:var(--ser);font-size:15px;font-weight:600;letter-spacing:-.01em}
 .pf .cardb{padding:4px 20px 20px}
 .pf .alloc{display:grid;grid-template-columns:150px 1fr;gap:18px;align-items:center}
 .pf .donutc{position:relative;display:grid;place-items:center}
 .pf .donutc .ctr{position:absolute;text-align:center}
-.pf .donutc .ctr .n{font-family:var(--ser);font-size:22px;font-weight:500;line-height:1}
+.pf .donutc .ctr .n{font-family:var(--ser);font-size:22px;font-weight:600;line-height:1}
 .pf .donutc .ctr .t{font-size:10.5px;color:var(--muted);margin-top:2px}
 .pf .seclist{display:flex;flex-direction:column;gap:9px}
 .pf .secrow{display:grid;grid-template-columns:10px 1fr auto;gap:9px;align-items:center;font-size:12.5px}
@@ -127,56 +158,61 @@ export const PF2_CSS = `
 .pf .mvrow{display:grid;grid-template-columns:1fr auto auto;gap:14px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line2)}
 .pf .mvrow:last-child{border-bottom:0}
 .pf .mvrow .mvs{font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pf .mvrow .mvp{font-weight:600;font-size:12.5px;min-width:64px;text-align:right}
+.pf .mvrow .mvp{font-weight:700;font-size:12.5px;min-width:64px;text-align:right}
 .pf .mvrow .mvv{font-weight:600;font-size:13px;min-width:88px;text-align:right}
 .pf .risk{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:6px}
-.pf .risk .k{font-size:11px;color:var(--muted);font-weight:600}
-.pf .risk .val{font-size:19px;font-weight:600;margin-top:4px}
+.pf .risk .k{font-size:11px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.04em}
+.pf .risk .val{font-family:var(--ser);font-size:20px;font-weight:600;margin-top:4px}
 .pf .risknote{font-size:11.5px;color:var(--faint);margin-top:14px}
 .pf .tm rect{stroke:var(--panel);stroke-width:1.5;cursor:default}
 .pf .tm text{fill:#fff;font-weight:600}
-.pf .tbl-h{display:flex;align-items:center;justify-content:space-between;padding:16px 20px 6px}
+.pf .tbl-h{display:flex;align-items:center;justify-content:space-between;padding:16px 20px 8px}
 .pf table{width:100%;border-collapse:collapse}
-.pf th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--faint);font-weight:600;text-align:right;padding:9px 14px;border-bottom:1px solid var(--line)}
+.pf th{font-size:10.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--faint);font-weight:700;text-align:right;padding:10px 14px;border-bottom:1px solid var(--line);background:var(--panel2)}
 .pf th.l{text-align:left}
-.pf td{padding:12px 14px;border-bottom:1px solid var(--line2);text-align:right;font-size:13px}
+.pf td{padding:12px 14px;border-bottom:1px solid var(--line2);text-align:right;font-size:13px;font-variant-numeric:tabular-nums}
+.pf tbody tr{transition:background .12s}
+.pf tbody tr:hover td{background:color-mix(in srgb,var(--brand) 5%,transparent)}
 .pf tr:last-child td{border-bottom:0}.pf td.l{text-align:left}
-.pf .stk .s{font-weight:600;display:flex;align-items:center;gap:7px}
+.pf .stk .s{font-weight:700;display:flex;align-items:center;gap:7px}
 .pf .stk .i{font-size:11px;color:var(--muted)}
 .pf .wcell{display:flex;align-items:center;gap:9px;justify-content:flex-end}
 .pf .wbar{width:52px;height:6px;border-radius:4px;background:var(--line);overflow:hidden}
-.pf .wbar span{display:block;height:100%;background:var(--brand);border-radius:4px}
+.pf .wbar span{display:block;height:100%;background:linear-gradient(90deg,var(--brand),var(--brand2));border-radius:4px}
 .pf .dma{font-size:9.5px;font-weight:700;padding:1px 6px;border-radius:5px;background:var(--negbg);color:var(--neg)}
 .pf .dma.f{background:var(--warnbg);color:var(--warn)}
-.pf .foot{color:var(--faint);font-size:11.5px;margin-top:18px;text-align:center;line-height:1.6}
+.pf .foot{color:var(--faint);font-size:11.5px;margin-top:22px;text-align:center;line-height:1.7;max-width:820px;margin-left:auto;margin-right:auto}
 .pf .loading{padding:80px;text-align:center;color:var(--muted)}
-.pf .nav{display:flex;gap:3px}
-.pf .nav a{text-decoration:none;color:var(--muted);font-weight:600;font-size:12.5px;padding:6px 12px;border-radius:9px}
-.pf .nav a.on{background:var(--brandbg);color:var(--brand)}
+.pf .nav{display:flex;gap:2px;flex-wrap:wrap;background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:3px}
+.pf .nav a{text-decoration:none;color:var(--muted);font-weight:600;font-size:12.5px;padding:6px 12px;border-radius:9px;white-space:nowrap;transition:color .15s,background .15s}
+.pf .nav a:hover{color:var(--ink)}
+.pf .nav a.on{background:linear-gradient(135deg,var(--brand),color-mix(in srgb,var(--brand) 70%,var(--brand2)));color:#fff;box-shadow:0 4px 14px color-mix(in srgb,var(--brand) 38%,transparent)}
 .pf .form{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;padding:16px 20px}
-.pf .field label{display:block;font-size:10px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.04em;margin-bottom:5px}
-.pf input,.pf select{height:36px;padding:0 11px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:9px;font:inherit;font-size:13px}
+.pf .field label{display:block;font-size:10px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.06em;margin-bottom:5px}
+.pf input,.pf select{height:36px;padding:0 11px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);border-radius:10px;font:inherit;font-size:13px}
 .pf input:focus,.pf select:focus{outline:none;border-color:var(--brand);box-shadow:0 0 0 3px var(--brandbg)}
-.pf .btn{height:36px;padding:0 16px;border-radius:9px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:inherit;font-weight:600;font-size:13px;cursor:pointer}
-.pf .btn.primary{background:var(--brand);border-color:var(--brand);color:#fff}
-.pf .btn.primary:hover{filter:brightness(1.05)}
+.pf .btn{height:36px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);font:inherit;font-weight:600;font-size:13px;cursor:pointer;transition:filter .15s,border-color .15s}
+.pf .btn:hover{border-color:color-mix(in srgb,var(--brand) 45%,var(--line))}
+.pf .btn.primary{background:linear-gradient(135deg,var(--brand),color-mix(in srgb,var(--brand) 70%,var(--brand2)));border-color:transparent;color:#fff;box-shadow:0 4px 14px color-mix(in srgb,var(--brand) 30%,transparent)}
+.pf .btn.primary:hover{filter:brightness(1.08)}
 .pf .btn:disabled{opacity:.5;cursor:default}
 .pf .check{display:inline-flex;align-items:center;gap:7px;font-size:12px;color:var(--muted);cursor:pointer}
 .pf .empty{padding:52px;text-align:center;color:var(--muted)}
 .pf .msg{font-size:12.5px;font-weight:600;padding:2px 20px 12px}
 .pf .del{background:transparent;border:0;color:var(--faint);cursor:pointer;font-size:14px}
 .pf .del:hover{color:var(--neg)}
-.pf .badge{display:inline-flex;align-items:center;gap:5px;font-size:9.5px;font-weight:700;padding:2px 7px;border-radius:6px;text-transform:uppercase;letter-spacing:.03em}
+.pf .badge{display:inline-flex;align-items:center;gap:5px;font-size:9.5px;font-weight:700;padding:2px 7px;border-radius:6px;text-transform:uppercase;letter-spacing:.04em}
 .pf .badge.nse{background:var(--brandbg);color:var(--brand)}
 .pf .badge.us{background:var(--warnbg);color:var(--warn)}
 .pf .badge.fund{background:var(--panel2);color:var(--muted);border:1px solid var(--line)}
-.pf .chk{display:inline-flex;align-items:center;font-size:9.5px;font-weight:700;padding:2px 6px;border-radius:5px;background:var(--panel2);color:var(--faint);border:1px solid var(--line);white-space:nowrap}
+.pf .chk{display:inline-flex;align-items:center;font-size:9.5px;font-weight:700;padding:2px 6px;border-radius:6px;background:var(--panel2);color:var(--faint);border:1px solid var(--line);white-space:nowrap}
 .pf .chk.on{background:var(--posbg);color:var(--pos);border-color:transparent}
 .pf .chk.warn{background:var(--warnbg);color:var(--warn);border-color:transparent}
 .pf .chks{display:flex;gap:4px;flex-wrap:wrap}
-.pf .score{display:inline-grid;place-items:center;width:38px;height:38px;border-radius:10px;font-weight:700;font-size:14px;font-family:var(--ser)}
+.pf .score{display:inline-grid;place-items:center;width:38px;height:38px;border-radius:11px;font-weight:700;font-size:15px;font-family:var(--ser)}
 .pf .score.hi{background:var(--posbg);color:var(--pos)}.pf .score.mid{background:var(--warnbg);color:var(--warn)}.pf .score.lo{background:var(--panel2);color:var(--muted)}
-@media(max-width:820px){.pf .hero,.pf .two{grid-template-columns:1fr}.pf .kpis{grid-template-columns:repeat(2,1fr)}.pf .alloc{grid-template-columns:1fr}}
+.pf ::-webkit-scrollbar{height:10px;width:10px}.pf ::-webkit-scrollbar-thumb{background:var(--line);border-radius:8px;border:2px solid var(--panel)}
+@media(max-width:820px){.pf .hero,.pf .two{grid-template-columns:1fr}.pf .kpis{grid-template-columns:repeat(2,1fr)}.pf .alloc{grid-template-columns:1fr}.pf .top{position:static}}
 `;
 
 // Passcode lock. Only a SHA-256 of the PIN is stored (crypto.subtle works on localhost,
@@ -199,7 +235,7 @@ export default function PortfolioV2() {
   const [alerts, setAlerts] = useState(null);
   const [booked, setBooked] = useState(null);
   const [disp, setDisp] = useState("INR");
-  const [theme, setTheme] = useState("light");
+  const [theme, setTheme] = usePfTheme();
   const [showAllH, setShowAllH] = useState(false);
   const [query, setQuery] = useState("");
   // holdings editing
@@ -310,7 +346,7 @@ export default function PortfolioV2() {
               <Nav />
             </div>
             <div className="controls">
-              <button className="icon" onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))} title="Toggle theme">◐</button>
+              <button className="icon" onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))} title="Toggle theme">{theme === "dark" ? "☀ Light" : "☾ Dark"}</button>
             </div>
           </header>
           <div className="panel" style={{ maxWidth: 360, margin: "50px auto 0", padding: "30px 28px", textAlign: "center" }}>
@@ -369,8 +405,8 @@ export default function PortfolioV2() {
   );
 
   const dayColor = (d) => d >= 0
-    ? `rgba(15,160,90,${Math.min(0.35 + Math.abs(d) / 6, 0.95)})`
-    : `rgba(225,71,66,${Math.min(0.35 + Math.abs(d) / 6, 0.95)})`;
+    ? `rgba(16,185,129,${Math.min(0.35 + Math.abs(d) / 6, 0.95)})`
+    : `rgba(244,63,94,${Math.min(0.35 + Math.abs(d) / 6, 0.95)})`;
 
   const donut = () => {
     const cx = 75, cy = 75, r = 58, rin = 40, tot = sectors.reduce((a, b) => a + b[1], 0) || 1;
@@ -420,7 +456,7 @@ export default function PortfolioV2() {
             {pinHash
               ? <button className="icon" onClick={lockNow} title="Lock the portfolio now">🔒 Lock</button>
               : <button className="icon" onClick={() => { setPinSetup((v) => !v); setLockMsg(null); setPin(""); setPin2(""); }} title="Set a PIN to lock this page">🔒 Set PIN</button>}
-            <button className="icon" onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))} title="Toggle theme">◐</button>
+            <button className="icon" onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))} title="Toggle theme">{theme === "dark" ? "☀ Light" : "☾ Dark"}</button>
             <Link className="icon" to="/profile" title="Research terminal">Research</Link>
           </div>
         </header>
