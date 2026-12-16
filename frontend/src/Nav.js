@@ -21,6 +21,7 @@ export const TABS = [
   { to: "/v2/common", label: "Common picks" },
   { to: "/v2/results", label: "Results" },
   { to: "/v2/qglp", label: "QGLP" },
+  { to: "/v2/swing", label: "Swing RSI-2" },
 ];
 
 // Still routable, deliberately not shown:

@@ -17,6 +17,7 @@ Honest by construction (same standard as the other backtests here):
     ./venv/Scripts/python.exe strategy_backtest.py --amount 50000 --min-score 80
     ./venv/Scripts/python.exe strategy_backtest.py --top-per-day 5 # only the day's top-5
     ./venv/Scripts/python.exe strategy_backtest.py --date 2026-07-15  # that day's picks
+    ./venv/Scripts/python.exe strategy_backtest.py --variant rsi2 --exit sma5   # Connors RSI-2
 
 Survivorship: panel.parquet holds currently-listed names, so absolute returns are
 optimistic; the EDGE (signal minus universe) is roughly unbiased. NOT ADVICE.
@@ -81,8 +82,16 @@ def prepare(cfg) -> pd.DataFrame:
         raw = df["universe"] & df["ta_raw"]
         df["signal_turnaround"] = raw & ~raw.groupby(df["symbol"], observed=True).shift(1).fillna(False)
 
+    # --- variant D: RSI2 — Connors' RSI(2) dip in a long-term uptrend ---------
+    if cfg.variant == "rsi2":
+        from strategy_scan import add_rsi2
+        df = add_rsi2(df, cfg.rsi2_max)
+        raw = df["universe"] & df["rsi2_raw"]
+        df["signal_rsi2"] = raw & ~raw.groupby(df["symbol"], observed=True).shift(1).fillna(False)
+
     df["signal"] = {"pullback": df.get("signal_pullback"),
-                    "turnaround": df.get("signal_turnaround")}.get(cfg.variant, df["signal_breakout"])
+                    "turnaround": df.get("signal_turnaround"),
+                    "rsi2": df.get("signal_rsi2")}.get(cfg.variant, df["signal_breakout"])
     df["week"] = df["date"].dt.to_period("W-FRI")
     df["pos"] = df.groupby("symbol", observed=True).cumcount()   # row index within its symbol
     return df
@@ -102,6 +111,8 @@ def simulate_exits(df: pd.DataFrame, sig: pd.DataFrame, cfg) -> pd.DataFrame:
     the close, you sell next morning - no same-day fills); otherwise exit at the
     +H close exactly like the hold test. Stop = the scanner's structure stop
     (20-day swing low, else 50-DMA) for --exit stop, or entry*(1-pct) for --exit pct."""
+    if cfg.exit == "sma5":
+        return simulate_sma5_exit(df, sig, cfg)
     by_sym = {sym: (g["open"].to_numpy(), g["close"].to_numpy())
               for sym, g in df.groupby("symbol", observed=True)}
     pos, syms, entry = sig["pos"].to_numpy(), sig["symbol"].to_numpy(), sig["entry"].to_numpy()
@@ -134,6 +145,53 @@ def simulate_exits(df: pd.DataFrame, sig: pd.DataFrame, cfg) -> pd.DataFrame:
     return sig
 
 
+def simulate_sma5_exit(df: pd.DataFrame, sig: pd.DataFrame, cfg) -> pd.DataFrame:
+    """Connors' exit for the RSI(2) rule: sell at the NEXT session's OPEN after the
+    first CLOSE above the 5-day SMA (same no-same-day-fill convention as the stop
+    test). A trade still open after --max-hold sessions is sold at that close.
+    Every horizon column gets the same rule-exit return (the rule decides when to
+    leave), so the EDGE column compares it with the universe's fixed-H buy-hold;
+    the 'days' figure in the report shows how long the money was actually tied up."""
+    if "sma5" not in df.columns:
+        from strategy_scan import add_rsi2
+        df = add_rsi2(df, getattr(cfg, "rsi2_max", 10.0))
+    by_sym = {sym: (g["open"].to_numpy(), g["close"].to_numpy(), g["sma5"].to_numpy())
+              for sym, g in df.groupby("symbol", observed=True)}
+    pos, syms, entry = sig["pos"].to_numpy(), sig["symbol"].to_numpy(), sig["entry"].to_numpy()
+    ret = np.full(len(sig), np.nan)
+    days = np.full(len(sig), np.nan)
+    hb = np.full(len(sig), np.nan)          # close offset used for the same-days benchmark
+    timed = np.zeros(len(sig), dtype=bool)
+    for n, (sym, i, e) in enumerate(zip(syms, pos, entry)):
+        op, cl, s5 = by_sym[sym]
+        N = len(cl)
+        if i + 1 >= N or not np.isfinite(e):
+            continue
+        for k in range(i + 1, min(i + cfg.max_hold, N - 1) + 1):
+            if np.isfinite(s5[k]) and cl[k] > s5[k] and k + 1 <= N - 1:
+                ret[n], days[n], hb[n] = (op[k + 1] / e - 1) * 100, k + 1 - (i + 1), k - i
+                break
+        else:
+            end = i + cfg.max_hold
+            if end <= N - 1:
+                ret[n], days[n], timed[n] = (cl[end] / e - 1) * 100, cfg.max_hold - 1, True
+                hb[n] = cfg.max_hold
+    for h in HORIZONS:
+        sig[f"sret{h}"] = ret
+        sig[f"stopped{h}"] = timed
+    sig["hold_days"] = days
+    # Fair benchmark: what the average gate-passing stock did over the SAME number
+    # of sessions from the same next-open entry (not a 10-day hold the rule never takes).
+    g = df.groupby("symbol", observed=True)
+    bench = {}
+    for h in range(1, cfg.max_hold + 1):
+        r = (g["close"].shift(-h) / df["entry"] - 1) * 100
+        bench[h] = r[df["universe"]].groupby(df.loc[df["universe"], "date"], observed=True).mean()
+    sig["bench_same"] = [bench[int(h)].get(d, np.nan) if np.isfinite(h) else np.nan
+                         for d, h in zip(sig["date"], hb)]
+    return sig
+
+
 def _stats(df: pd.DataFrame, sig: pd.DataFrame, col: str, bench_col: str):
     """Week-clustered stats for one return column vs the universe's fixed-horizon
     buy-hold return that same week (the market you could have had instead)."""
@@ -153,6 +211,7 @@ def _stats(df: pd.DataFrame, sig: pd.DataFrame, col: str, bench_col: str):
 def report(df: pd.DataFrame, sig: pd.DataFrame, cfg):
     amt = cfg.amount
     rule = {"pullback": "PULLBACK (quiet dip to the 20-DMA in an intact uptrend)",
+            "rsi2": f"RSI2 (Connors: close > 200-SMA and RSI(2) <= {getattr(cfg, 'rsi2_max', 10):g})",
             "turnaround": "TURNAROUND (Chartink EMA scan: weekly EMA20/50/200 all rising 25w, "
                           "EMA20<EMA200 30w ago; daily trigger = 20/50 cross | pullback to EMA20 | 50/200 cross)",
             }.get(cfg.variant, f"BREAKOUT checklist (score >= {cfg.min_score})")
@@ -188,7 +247,30 @@ def report(df: pd.DataFrame, sig: pd.DataFrame, cfg):
               f"{rupees:>+12,.0f} {wk['bench'].mean():>+7.2f} {edge:>+7.2f} {wks_pos:>4.0f}%  "
               f"{p10:>+6.1f} {p90:>+6.1f} {worst:>+7.1f} {bad:>5.0f}%  {read}")
 
-    if cfg.exit != "hold":
+    if cfg.exit == "sma5":
+        st = _stats(df, sig, "sret10", "ret10")
+        if st is None:
+            print("\n  (no resolved RSI-2 rule exits yet)")
+        else:
+            hd = sig["hold_days"].dropna()
+            timed = sig.dropna(subset=["sret10"])["stopped10"].mean() * 100
+            print(f"\n  --- RULE EXIT: sell next open after the first close above the 5-SMA "
+                  f"(max {cfg.max_hold} sessions) ---")
+            print(f"  trades {st['n']:,} over {st['weeks']:,} weeks · avg hold {hd.mean():.1f} sessions "
+                  f"(median {hd.median():.0f}) · timed out {timed:.0f}%")
+            print(f"  avg {st['avg']:+.2f}%  med {st['med']:+.2f}%  win {st['win']:.0f}%  "
+                  f"Rs {amt*st['avg']/100:+,.0f} on {amt/1000:.0f}k  ·  p10 {st['p10']:+.1f}  "
+                  f"p90 {st['p90']:+.1f}  worst {st['worst']:+.1f}  <-10% {st['bad']:.0f}%")
+            s2 = sig.dropna(subset=["sret10", "bench_same"])
+            wk = s2.groupby("week", observed=True).agg(ret=("sret10", "mean"), bench=("bench_same", "mean"))
+            edge = (wk["ret"] - wk["bench"]).mean()
+            read = "edge" if edge > 0.5 else "no edge" if edge < 0.1 else "marginal"
+            print(f"  universe over the SAME sessions {wk['bench'].mean():+.2f}%  ->  EDGE {edge:+.2f}% per trade "
+                  f"({(wk['ret'] > wk['bench']).mean()*100:.0f}% of weeks beat it)  {read}")
+            print("  EDGE here = rule-exit return minus what the average gate-passing stock did over the")
+            print("  same number of sessions from the same entry. Costs (~0.25% round trip) not deducted:")
+            print("  with ~4-day trades they matter, so want EDGE comfortably above 0.3%.")
+    elif cfg.exit != "hold":
         lab = ("structure stop = 20d swing low / 50-DMA at signal" if cfg.exit == "stop"
                else f"fixed stop = entry - {cfg.stop_pct:g}%")
         print()
@@ -253,13 +335,17 @@ def main():
     p.add_argument("--min-price", type=float, default=30.0)
     p.add_argument("--min-turnover-cr", type=float, default=2.0)
     p.add_argument("--date", type=str, default=None, help="Show one day's picks and their realized reward.")
-    p.add_argument("--exit", choices=["hold", "stop", "pct"], default="hold",
+    p.add_argument("--exit", choices=["hold", "stop", "pct", "sma5"], default="hold",
                    help="hold = fixed horizon (default); stop = the scanner's structure stop "
-                        "(20d swing low / 50-DMA); pct = fixed percentage stop (--stop-pct).")
+                        "(20d swing low / 50-DMA); pct = fixed percentage stop (--stop-pct); "
+                        "sma5 = Connors' RSI-2 exit (next open after a close above the 5-SMA).")
+    p.add_argument("--max-hold", type=int, default=10, help="Time stop for --exit sma5, sessions (default 10).")
+    p.add_argument("--rsi2-max", type=float, default=10.0, help="RSI(2) trigger for --variant rsi2 (default 10).")
     p.add_argument("--stop-pct", type=float, default=8.0, help="Stop distance for --exit pct (default 8).")
-    p.add_argument("--variant", choices=["breakout", "pullback", "turnaround"], default="breakout",
+    p.add_argument("--variant", choices=["breakout", "pullback", "turnaround", "rsi2"], default="breakout",
                    help="breakout = the live scanner's checklist score; pullback = buy a quiet dip "
-                        "to the 20-DMA inside an intact uptrend (default: breakout).")
+                        "to the 20-DMA inside an intact uptrend; rsi2 = Connors' RSI(2) dip above "
+                        "the 200-SMA (pair with --exit sma5) (default: breakout).")
     cfg = p.parse_args()
     df = prepare(cfg)
     if cfg.date:

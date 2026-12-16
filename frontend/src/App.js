@@ -904,6 +904,7 @@ function Shell() {
   // Retired from the nav (Nav.js) but still routable so old links resolve:
   if (loc.pathname === "/v2/mock") return <MockTradingV2 variant="checklist" />;
   if (loc.pathname === "/v2/mock2") return <MockTradingV2 variant="turnaround" />;
+  if (loc.pathname === "/v2/swing") return <MockTradingV2 variant="rsi2" />;
   if (loc.pathname === "/v2/holding-up") return <ResilientV2 />;
   if (loc.pathname === "/v2/qglp") return <QGLPV2 />;
   return (
