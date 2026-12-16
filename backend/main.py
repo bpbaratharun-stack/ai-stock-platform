@@ -1402,14 +1402,17 @@ def strategy_scan(top: int = Query(default=25, ge=1, le=100),
                   min_rr: float = Query(default=2.0, ge=0),
                   min_turnover_cr: float = Query(default=2.0, ge=0),
                   min_price: float = Query(default=30.0, ge=0),
-                  variant: str = Query(default="checklist", pattern="^(checklist|turnaround|earnings)$"),
+                  variant: str = Query(default="checklist", pattern="^(checklist|turnaround|earnings|rsi2)$"),
                   lookback: int = Query(default=2, ge=1, le=60),
-                  min_react: float = Query(default=3.0, ge=0)):
+                  min_react: float = Query(default=3.0, ge=0),
+                  rsi2_max: float = Query(default=10.0, ge=1, le=30)):
     """Descriptive daily technical-setup scorecard over the liquid NSE universe:
     trend, 20/50/100/200 SMA stack, RSI + MACD, volume vs average, VCP contraction,
     60-day breakout, nearby resistance, room toward the monthly R4 pivot, and
-    risk:reward (scored to R4). A mechanical screen — NOT advice or a signal."""
-    key = f"scan:{variant}:{min_rr}:{min_turnover_cr}:{min_price}:{lookback}:{min_react}"
+    risk:reward (scored to R4). variant=rsi2 is Connors' RSI(2) swing pullback
+    (close > 200-SMA, RSI(2) <= rsi2_max; exit on a close above the 5-SMA).
+    A mechanical screen — NOT advice or a signal."""
+    key = f"scan:{variant}:{min_rr}:{min_turnover_cr}:{min_price}:{lookback}:{min_react}:{rsi2_max}"
     hit, cached = CACHE.get(key, TTL_SCAN)
     if not hit:
         cached = _scan_disk_load(key)          # survives a restart while the panel is unchanged
@@ -1426,6 +1429,7 @@ def strategy_scan(top: int = Query(default=25, ge=1, le=100),
             # "earnings" = fresh post-results reactions (the one input with a measured edge)
             res = (ss.build_turnaround(cfg) if variant == "turnaround"
                    else ss.build_earnings(cfg, lookback=lookback, min_react=min_react) if variant == "earnings"
+                   else ss.build_rsi2(cfg, rsi2_max=rsi2_max) if variant == "rsi2"
                    else ss.build(cfg))
         except FileNotFoundError:
             raise HTTPException(503, "panel.parquet not found — run ingest_bhavcopy.py first.")
@@ -1452,12 +1456,23 @@ def strategy_scan(top: int = Query(default=25, ge=1, le=100),
                 d["days_since"] = int(r.get("days_since", 0))
                 d["band"] = r.get("band")
                 d["trigger"] = f"results {d['band']} {d['reaction_pct']:+.1f}%"
+            if variant == "rsi2":
+                rnd = lambda k, nd=2: (round(float(r[k]), nd) if pd.notna(r.get(k)) else None)
+                d["rsi2"] = rnd("rsi2", 1)
+                d["sma5"] = rnd("sma5")
+                d["exit_target"] = rnd("rsi2_exit")           # sell on a close above this
+                d["reward_exit_pct"] = rnd("reward_exit_pct", 1)
+                d["above200_pct"] = rnd("above200_pct", 1)
+                d["down_days"] = int(r["down_days"]) if pd.notna(r.get("down_days")) else None
+                d["max_hold_days"] = ss.RSI2_MAX_HOLD
+                d["trigger"] = f"RSI(2) {d['rsi2']}"
             return d
         cached = {
             "as_of": asof, "variant": variant, "n_scored": int(len(res)),
             "vcp_week": vcp_week, "vcp_symbols": sorted(vcp_set),
             "candidates": [_row(r) for _, r in res.head(100).iterrows()],
-            "params": {"min_rr": min_rr, "min_turnover_cr": min_turnover_cr, "min_price": min_price},
+            "params": {"min_rr": min_rr, "min_turnover_cr": min_turnover_cr, "min_price": min_price,
+                       **({"rsi2_max": rsi2_max} if variant == "rsi2" else {})},
             "disclaimer": DISCLAIMER,
         }
         CACHE.set(key, cached)

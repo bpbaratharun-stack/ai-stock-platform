@@ -25,12 +25,17 @@ const VARIANTS = {
   turnaround: { title: "Mock trading 2", path: "/v2/mock2", scanTitle: "EMA turnaround scan",
     desc: "Weekly EMA20 / 50 / 200 all rising for 25 weeks, and EMA20 was below EMA200 30 weeks ago (a fresh turnaround, not an old leader). Shown when a daily trigger fires: EMA20 crosses EMA50, a pullback that touches EMA20 and closes above it, or EMA50 crosses EMA200." },
 };
+// "rsi2" = Larry Connors' RSI(2) swing pullback (Swing RSI-2): a sharp 2-3 day dip
+// in a stock above its 200-day SMA, sold into the first close above the 5-day SMA.
+VARIANTS.rsi2 = { title: "Swing RSI-2", path: "/v2/swing", scanTitle: "RSI(2) swing pullback scan",
+  desc: "Connors' RSI(2) rule, one of the most widely published systematic swing strategies (Short Term Trading Strategies That Work, 2008). Setup: close above the 200-day SMA (long-term uptrend). Trigger: RSI(2) at or below 10 after a sharp 1–3 day dip. Exit: sell on the first close above the 5-day SMA (usually 3–6 sessions), or after 10 sessions if no bounce. Expect a high win rate with small gains; Connors found tight stops hurt it, so the stop shown is a wide 2.5× ATR disaster stop. Its US edge has faded since publication — run strategy_backtest.py --variant rsi2 --exit sma5 on your NSE panel before trusting it." };
 const TRIGGER_LABEL = { "cross20/50": "EMA20 ↗ EMA50", "pullback20": "Pullback to EMA20", "cross50/200": "EMA50 ↗ EMA200" };
 
 export default function MockTradingV2({ variant = "checklist" }) {
   const V = VARIANTS[variant] ?? VARIANTS.checklist;
   const isTurn = variant === "turnaround";
-  const hasSignalCol = isTurn;
+  const isRsi2 = variant === "rsi2";
+  const hasSignalCol = isTurn || isRsi2;
   const [scan, setScan] = useState(null);
   const [scanErr, setScanErr] = useState(null);
   const [book, setBook] = useState(null);
@@ -62,10 +67,12 @@ export default function MockTradingV2({ variant = "checklist" }) {
     try {
       await axios.post(`${API_BASE}/paper`, {
         symbol: c.symbol, exchange: "NSE", notional_inr: Number(size),
-        target: c.target_r4, stop: c.stop, score: c.score,
+        target: c.exit_target ?? c.target_r4, stop: c.stop, score: c.score,
         strategy: variant, trigger: c.trigger ?? null,
       });
-      setMsg({ err: false, text: `Paper bought ${c.symbol} — ${inr(size)} at live price, target R4 ${c.target_r4}, stop ${c.stop}.` });
+      setMsg({ err: false, text: isRsi2
+        ? `Paper bought ${c.symbol} — ${inr(size)} at live price. Exit on a close above the 5-day SMA (now ₹${c.exit_target}) or after ${c.max_hold_days} sessions; disaster stop ₹${c.stop}.`
+        : `Paper bought ${c.symbol} — ${inr(size)} at live price, target R4 ${c.target_r4}, stop ${c.stop}.` });
       loadBook();
     } catch (e) { setMsg({ err: true, text: e?.response?.data?.detail ?? "Could not open paper trade." }); }
     finally { setBusy(null); }
@@ -122,8 +129,8 @@ export default function MockTradingV2({ variant = "checklist" }) {
           <div className="tbl-h">
             <h3 style={{ margin: 0, fontSize: 14.5, fontWeight: 600 }}>{V.scanTitle}</h3>
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <label className="check" style={{ gap: 5 }}>min R:R
-                <input value={minRr} onChange={(e) => setMinRr(e.target.value)} style={{ width: 52 }} inputMode="decimal" /></label>
+              {!isRsi2 && <label className="check" style={{ gap: 5 }}>min R:R
+                <input value={minRr} onChange={(e) => setMinRr(e.target.value)} style={{ width: 52 }} inputMode="decimal" /></label>}
               <label className="check" style={{ gap: 5 }}>size ₹
                 <input value={size} onChange={(e) => setSize(e.target.value)} style={{ width: 90 }} inputMode="numeric" /></label>
               <button className="btn" onClick={loadScan}>Rescan</button>
@@ -140,7 +147,9 @@ export default function MockTradingV2({ variant = "checklist" }) {
               <table>
                 <thead><tr>
                   <th>Score</th><th className="l">Stock</th>{hasSignalCol && <th className="l">Trigger</th>}<th className="l">Checklist</th>
-                  <th>Close</th><th>Stop</th><th>R4 target</th><th>Room→R4</th><th>R:R</th><th></th>
+                  {isRsi2
+                    ? <><th>Close</th><th title="Distance above the 200-day SMA">Above 200-SMA</th><th title="Sell on the first close above this (the 5-day SMA)">Exit above</th><th>To exit</th><th title="Wide 2.5× ATR disaster stop">Stop</th></>
+                    : <><th>Close</th><th>Stop</th><th>R4 target</th><th>Room→R4</th><th>R:R</th></>}<th></th>
                 </tr></thead>
                 <tbody>
                   {scan.candidates.map((c) => {
@@ -150,6 +159,7 @@ export default function MockTradingV2({ variant = "checklist" }) {
                         <td><span className={`score ${scoreCls(c.score)}`}>{Math.round(c.score)}</span></td>
                         <td className="l"><div className="stk"><div className="s">{c.symbol}</div><div className="i">{c.sector || "—"}</div></div></td>
                         {isTurn && <td className="l"><span className="badge nse" title={`EMA20 ${c.ema20} · EMA50 ${c.ema50} · EMA200 ${c.ema200}`}>{TRIGGER_LABEL[c.trigger] ?? c.trigger ?? "—"}</span></td>}
+                        {isRsi2 && <td className="l"><span className="badge nse" title={`RSI(14) ${c.rsi} · ${c.down_days ?? "?"} down days in a row`}>{c.trigger}</span><div className="i">{c.down_days != null ? `${c.down_days} down day${c.down_days === 1 ? "" : "s"}` : ""}</div></td>}
                         <td className="l"><div className="chks">
                           <Chk ok={k.sma_stack === 4} warn={k.sma_stack >= 2 && k.sma_stack < 4} label={`SMA ${k.sma_stack}/4`} />
                           <Chk ok={k.trend} label="Trend" />
@@ -161,11 +171,19 @@ export default function MockTradingV2({ variant = "checklist" }) {
                           <Chk ok={k.breakout} label="Brk" />
                           <Chk ok={k.risk_reward} label="R:R" />
                         </div></td>
-                        <td className="num">₹{c.close}</td>
-                        <td className="num" style={{ color: "var(--neg)" }}>₹{c.stop}</td>
-                        <td className="num">₹{c.target_r4}</td>
-                        <td className="num pos">+{c.room_to_r4_pct}%</td>
-                        <td className={`num ${c.rr >= minRr ? "pos" : ""}`}>{c.rr}</td>
+                        {isRsi2 ? <>
+                          <td className="num">₹{c.close}</td>
+                          <td className="num">+{c.above200_pct}%</td>
+                          <td className="num">₹{c.exit_target}</td>
+                          <td className="num pos">+{c.reward_exit_pct}%</td>
+                          <td className="num" style={{ color: "var(--neg)" }}>₹{c.stop}</td>
+                        </> : <>
+                          <td className="num">₹{c.close}</td>
+                          <td className="num" style={{ color: "var(--neg)" }}>₹{c.stop}</td>
+                          <td className="num">₹{c.target_r4}</td>
+                          <td className="num pos">+{c.room_to_r4_pct}%</td>
+                          <td className={`num ${c.rr >= minRr ? "pos" : ""}`}>{c.rr}</td>
+                        </>}
                         <td><button className="btn primary" disabled={busy === c.symbol} onClick={() => paperBuy(c)}>{busy === c.symbol ? "…" : "Paper buy"}</button></td>
                       </tr>
                     );

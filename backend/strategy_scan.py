@@ -331,6 +331,75 @@ def build_earnings(cfg, lookback: int = 2, min_react: float = 3.0) -> pd.DataFra
     return last.sort_values("reaction_pct", ascending=False)
 
 
+# --------------------------------------------------------------------------- #
+# Variant: "RSI(2) swing pullback" (Larry Connors' published short-term rule)
+# --------------------------------------------------------------------------- #
+# Source: L. Connors & C. Alvarez, "Short Term Trading Strategies That Work"
+# (2008), and Connors' "RSI-2" research. One of the most widely published and
+# replicated systematic swing rules: buy a sharp 2-3 day dip in a stock that is
+# in a long-term uptrend, sell into the first bounce.
+#
+#   Setup  : close > 200-day SMA                 (long-term uptrend only)
+#   Trigger: RSI(2) <= RSI2_MAX (default 10)     (short-term oversold, 1-3 down days)
+#   Exit   : first close ABOVE the 5-day SMA     (the snap-back; typical hold 3-6 days)
+#   Time   : out after RSI2_MAX_HOLD sessions if the bounce never comes
+#   Stop   : Connors' own tests found hard stops HURT this rule; the dashboard
+#            still shows a wide 2.5x ATR "disaster" stop so paper R-multiples
+#            are defined. Size small; this is a high-win-rate, small-gain rule.
+#
+# Published US results decayed after 2008 as it became popular. NSE results are
+# unknown until strategy_backtest.py --variant rsi2 --exit sma5 is run on the
+# panel. Mechanical screen, not advice.
+RSI2_MAX = 10.0
+RSI2_MAX_HOLD = 10
+RSI2_STOP_ATR = 2.5
+
+
+def add_rsi2(df: pd.DataFrame, rsi2_max: float = RSI2_MAX) -> pd.DataFrame:
+    """Attach rsi2, sma5 and the rsi2_raw setup flag (per symbol, point-in-time).
+    Expects compute() to have run (needs sma200 and atr_recent)."""
+    g = df.groupby("symbol", observed=True)
+    df["rsi2"] = g["close"].transform(lambda s: _rsi(s, 2))
+    df["sma5"] = g["close"].transform(lambda s: s.rolling(5, min_periods=5).mean())
+    df["down_days"] = g["close"].transform(
+        lambda s: (s.diff() < 0).astype(int).groupby((s.diff() >= 0).cumsum()).cumsum())
+    df["above200_pct"] = (df["close"] / df["sma200"] - 1) * 100
+    df["rsi2_raw"] = ((df["close"] > df["sma200"]) & (df["rsi2"] <= rsi2_max)
+                      & (df["close"] < df["sma5"])).fillna(False)
+    df["rsi2_exit"] = df["sma5"]                                  # sell on a close above this
+    df["rsi2_stop"] = df["close"] * (1 - RSI2_STOP_ATR * df["atr_recent"])
+    return df
+
+
+def build_rsi2(cfg, rsi2_max: float = RSI2_MAX) -> pd.DataFrame:
+    """Live scan: today's RSI(2) dips in long-term uptrends over the liquid
+    universe, most oversold first. Carries the checklist score for context and a
+    Connors-style exit level (5-day SMA) instead of the R4 target."""
+    df = pd.read_parquet(PANEL, columns=["date", "symbol", "sector", "open",
+                                         "high", "low", "close", "volume", "turnover"])
+    df = df[~df["symbol"].str.contains(ETF_RE, na=False)]
+    cutoff = df["date"].max() - pd.Timedelta(days=cfg.window_days)
+    df = df[df["date"] >= cutoff]
+    df = compute(df)
+    df = monthly_pivots(df)
+    df = add_rsi2(df, rsi2_max)
+    last = df.groupby("symbol", observed=True).tail(1).copy()
+    last = last[last["rsi2_raw"] & (last["close"] >= cfg.min_price)
+                & (last["med_turnover"] >= cfg.min_turnover_cr * RS_CR)].copy()
+    if last.empty:
+        return last
+    last = add_scores(last, cfg.min_rr)
+    # The paper book reads stop / target: use the RSI-2 exit plan, not R4.
+    last["stop"] = last["rsi2_stop"]
+    last["risk_pct"] = (last["close"] / last["stop"] - 1) * 100
+    last["reward_exit_pct"] = (last["rsi2_exit"] / last["close"] - 1) * 100
+    # R:R against the 5-SMA exit (the rule's real target), not the R4 swing target.
+    last["rr"] = (last["reward_exit_pct"] / last["risk_pct"]).replace([np.inf, -np.inf], np.nan)
+    last["rr_ok"] = last["rr"] >= cfg.min_rr
+    last["symbol"] = last["symbol"].str.replace(".NS", "", regex=False).str.replace(".BO", "", regex=False)
+    return last.sort_values(["rsi2", "med_turnover"], ascending=[True, False])
+
+
 class Cfg:
     def __init__(self, top=25, min_price=30.0, min_turnover_cr=2.0, min_rr=2.0, window_days=520):
         self.top, self.min_price, self.min_turnover_cr = top, min_price, min_turnover_cr
