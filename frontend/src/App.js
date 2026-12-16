@@ -18,6 +18,7 @@ import SectorsV2 from "./SectorsV2";
 import ConfluenceV2 from "./ConfluenceV2";
 import ResultsV2 from "./ResultsV2";
 import ResilientV2 from "./ResilientV2";
+import VCPV2 from "./VCPV2";
 import QGLPV2 from "./QGLPV2";
 import MomentumV2 from "./MomentumV2";
 
@@ -905,6 +906,7 @@ function Shell() {
   if (loc.pathname === "/v2/mock") return <MockTradingV2 variant="checklist" />;
   if (loc.pathname === "/v2/mock2") return <MockTradingV2 variant="turnaround" />;
   if (loc.pathname === "/v2/swing") return <MockTradingV2 variant="rsi2" />;
+  if (loc.pathname === "/v2/vcp") return <VCPV2 />;
   if (loc.pathname === "/v2/holding-up") return <ResilientV2 />;
   if (loc.pathname === "/v2/qglp") return <QGLPV2 />;
   return (

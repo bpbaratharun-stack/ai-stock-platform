@@ -14,15 +14,17 @@
 import React from "react";
 import { Link, useLocation } from "react-router-dom";
 
-// Portfolio + Booking, then one screen per holding horizon:
+// Portfolio + Booking, then four screens by holding horizon:
 //   Momentum   (weeks-months) the only screen with a measured edge vs its universe
 //   Swing RSI-2 (days)        Connors' published RSI(2) mean-reversion rule
+//   VCP        (weeks)        Stage-2 breakout watchlist (backtest: no edge; shown anyway)
 //   QGLP       (years)        the only fundamental screen, also checks the book
 export const TABS = [
   { to: "/", label: "Overview" },
   { to: "/v2/booked", label: "Booking" },
   { to: "/v2/momentum", label: "Momentum" },
   { to: "/v2/swing", label: "Swing RSI-2" },
+  { to: "/v2/vcp", label: "VCP" },
   { to: "/v2/qglp", label: "QGLP" },
 ];
 
