@@ -44,6 +44,27 @@ export default function SwingSetupsV2({ setup = "pullback" }) {
   }, [setup]);
   useEffect(() => { load(); }, [load]);
 
+  // Your own paper trades from this tab (separate from the automatic forward test).
+  const [book, setBook] = useState(null);
+  const loadBook = useCallback(() => {
+    axios.get(`${API_BASE}/paper?strategy=swing_${setup}`).then((r) => setBook(r.data))
+      .catch(() => setBook({ trades: [], summary: null, failed: true }));
+  }, [setup]);
+  useEffect(() => { loadBook(); }, [loadBook]);
+  const closeTrade = async (t) => {
+    setBusy(t.id);
+    try { await axios.post(`${API_BASE}/paper/${t.id}/close`, {}); loadBook(); }
+    catch (e) { setMsg({ err: true, text: e?.response?.data?.detail ?? "Could not close the paper trade." }); }
+    finally { setBusy(null); }
+  };
+  const delTrade = async (t) => {
+    setBusy(t.id);
+    try { await axios.delete(`${API_BASE}/paper/${t.id}`); loadBook(); }
+    catch (e) { setMsg({ err: true, text: e?.response?.data?.detail ?? "Could not delete the paper trade." }); }
+    finally { setBusy(null); }
+  };
+  const held = new Set((book?.trades ?? []).filter((t) => t.status === "open").map((t) => t.symbol));
+
   const paperBuy = async (c) => {
     setBusy(c.symbol); setMsg(null);
     try {
@@ -51,7 +72,8 @@ export default function SwingSetupsV2({ setup = "pullback" }) {
         symbol: c.symbol, exchange: "NSE", notional_inr: Number(size),
         target: c.target1, stop: c.stop, strategy: `swing_${setup}`, trigger: data?.name ?? setup,
       });
-      setMsg({ err: false, text: `Paper bought ${c.symbol}: ${rs(size)} at the live price, stop ${rs(c.stop)}, target ${rs(c.target1)}. It sits in your paper book; the forward test below is tracked automatically either way.` });
+      setMsg({ err: false, text: `Paper bought ${c.symbol}: ${rs(size)} at the live price, stop ${rs(c.stop)}, target ${rs(c.target1)}. See "Your paper trades" below.` });
+      loadBook();
     } catch (e) { setMsg({ err: true, text: e?.response?.data?.detail ?? "Could not open paper trade." }); }
     finally { setBusy(null); }
   };
@@ -106,7 +128,42 @@ export default function SwingSetupsV2({ setup = "pullback" }) {
                     <td>{c.rr1}</td>
                     {isFib ? <td>{c.confluence ? <span className="chk on">50-EMA</span> : "—"}</td> : <td>{c.vol_ratio ?? "—"}</td>}
                     <td>{c.rsi ?? "—"}</td>
-                    <td><button className="btn primary" disabled={busy === c.symbol} onClick={() => paperBuy(c)}>{busy === c.symbol ? "…" : "Paper buy"}</button></td>
+                    <td>{held.has(c.symbol) ? <span className="badge nse">In paper book</span>
+                      : <button className="btn primary" disabled={busy === c.symbol} onClick={() => paperBuy(c)}>{busy === c.symbol ? "…" : "Paper buy"}</button>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="panel" style={{ marginBottom: 16 }}>
+        <div className="tbl-h">
+          <h3 style={{ margin: 0, fontSize: 14.5, fontWeight: 600 }}>Your paper trades</h3>
+          <span className="eyebrow">{book?.summary ? `${book.summary.n_open} open · ${book.summary.n_closed} closed${book.summary.avg_r != null ? ` · avg ${book.summary.avg_r}R` : ""}` : ""}</span>
+        </div>
+        {!book ? <div className="loading">Loading paper trades…</div>
+          : book.failed ? <div className="empty">Could not load your paper trades.</div>
+          : book.trades.length === 0 ? <div className="empty">No paper trades yet. Use "Paper buy" on a signal above. Close them yourself when the stop or target is hit.</div> : (
+          <div style={{ overflowX: "auto" }}>
+            <table className="num">
+              <thead><tr><th className="l">Stock</th><th className="l">Status</th><th>Bought</th><th>Entry</th><th>Now / exit</th><th>Stop</th><th>Target</th><th>P&amp;L</th><th>R</th><th></th></tr></thead>
+              <tbody>
+                {book.trades.map((t) => (
+                  <tr key={t.id}>
+                    <td className="l"><div className="s">{t.symbol}{t.hit_target && <span className="badge nse">TARGET HIT</span>}{t.hit_stop && <span className="badge us">STOP HIT</span>}</div></td>
+                    <td className="l"><span className={`badge ${t.status === "open" ? "nse" : t.outcome === "win" ? "nse" : "us"}`}>{t.status === "open" ? "Open" : t.outcome}</span></td>
+                    <td>{t.date}</td>
+                    <td>{rs(t.entry_price)}</td>
+                    <td>{rs(t.status === "open" ? t.mark : t.exit_price)}{t.status === "open" && t.stale && <div className="i">no live price</div>}</td>
+                    <td style={{ color: "var(--neg)" }}>{rs(t.stop)}</td>
+                    <td>{rs(t.target)}</td>
+                    <td className={cls(t.pnl_inr)}>{t.pnl_inr >= 0 ? "+" : "−"}₹{Math.abs(Math.round(t.pnl_inr)).toLocaleString("en-IN")}<div className={`i ${cls(t.pnl_pct)}`}>{pct(t.pnl_pct)}</div></td>
+                    <td className={cls(t.r_multiple)}>{t.r_multiple != null ? `${t.r_multiple}R` : "—"}</td>
+                    <td>{t.status === "open"
+                      ? <button className="btn" disabled={busy === t.id} onClick={() => closeTrade(t)}>Close</button>
+                      : <button className="del" title="Delete" disabled={busy === t.id} onClick={() => delTrade(t)}>✕</button>}</td>
                   </tr>
                 ))}
               </tbody>
