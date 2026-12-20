@@ -45,6 +45,10 @@ HERE = Path(__file__).parent
 PANEL = HERE / "data" / "panel.parquet"
 RS_CR = 1e7
 ETF_RE = r"(?:BEES|ETF|IETF|LIQUID|GOLD|SILVER|NIFTY|SENSEX|GSEC|SDL|GILT|BOND|MAFANG)"
+# Index funds the name filter above misses (seen in the live scan, Dec 2026:
+# HDFCSML250, MOCAPITAL, ALPHA): symbols ending in an index size, and known fund names.
+ETF_RE = (ETF_RE[:-1] + r"|\d{2,3}(?:\.NS)?$|SML\d|SMALLCAP|MID150|MIDCAP|^ALPHA(?:\.NS)?$|MOCAPITAL|MOMENTUM"
+          r"|LOWVOL|MOVALUE|MON100|MONQ|CPSE|HNGSNG|PSUBNK|MASPTOP|ABSLPSE)")
 
 COST_PCT = 0.25        # round-trip brokerage + STT + slippage, % of position
 PIVOT_K = 5            # a swing high/low = highest/lowest bar of 5 either side

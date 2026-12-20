@@ -113,7 +113,7 @@ def build(setup: str, min_price: float = 30.0, min_turnover_cr: float = 2.0, pan
                 lg = sb.resolve_legs(setup, stop, legs, extra, est)
                 today.append(dict(
                     symbol=sym.replace(".NS", "").replace(".BO", ""), sector=sector or None,
-                    close=_r(est), stop=_r(stop), risk_pct=_r((est / stop - 1) * 100, 1),
+                    close=_r(est), stop=_r(stop), risk_pct=_r((est - stop) / est * 100, 1),
                     target1=_r(lg[0][1]), target2=_r(lg[1][1]) if len(lg) > 1 else None,
                     reward1_pct=_r((lg[0][1] / est - 1) * 100, 1),
                     rr1=_r((lg[0][1] - est) / (est - stop)),
