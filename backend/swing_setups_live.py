@@ -81,7 +81,7 @@ def build(setup: str, min_price: float = 30.0, min_turnover_cr: float = 2.0, pan
     path = panel or sb.PANEL
     cols = ["date", "symbol", "open", "high", "low", "close", "volume", "turnover"]
     df = pd.read_parquet(path, columns=cols + (["sector"] if "sector" in _cols(path) else []))
-    df = df[~df["symbol"].str.contains(sb.ETF_RE, na=False)]
+    df = sb.drop_funds(df)
     df = df.dropna(subset=["open", "high", "low", "close"])
     asof = df["date"].max()
     df = df[df["date"] >= asof - pd.Timedelta(days=WINDOW_DAYS)]

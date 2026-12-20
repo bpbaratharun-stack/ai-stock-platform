@@ -49,6 +49,16 @@ ETF_RE = r"(?:BEES|ETF|IETF|LIQUID|GOLD|SILVER|NIFTY|SENSEX|GSEC|SDL|GILT|BOND|M
 # HDFCSML250, MOCAPITAL, ALPHA): symbols ending in an index size, and known fund names.
 ETF_RE = (ETF_RE[:-1] + r"|\d{2,3}(?:\.NS)?$|SML\d|SMALLCAP|MID150|MIDCAP|^ALPHA(?:\.NS)?$|MOCAPITAL|MOMENTUM"
           r"|LOWVOL|MOVALUE|MON100|MONQ|CPSE|HNGSNG|PSUBNK|MASPTOP|ABSLPSE)")
+# Real companies the name filter would wrongly drop (checked on the panel, Dec 2026).
+NOT_FUNDS = {"NETWORK18", "BONDADA", "CHEMBOND", "CHEMBONDCH", "EUROBOND", "GOLDENTOBC",
+             "GOLDIAM", "GOLDTECH", "JETFREIGHT", "PNBGILTS", "SHANTIGOLD", "SILVERTUC", "SKYGOLD"}
+
+
+def drop_funds(df: pd.DataFrame) -> pd.DataFrame:
+    """Remove ETFs / index funds by name, keeping the known real companies."""
+    sym = df["symbol"].astype(str)
+    fund = sym.str.contains(ETF_RE, na=False) & ~sym.str.replace(r"\.(NS|BO)$", "", regex=True).isin(NOT_FUNDS)
+    return df[~fund]
 
 COST_PCT = 0.25        # round-trip brokerage + STT + slippage, % of position
 PIVOT_K = 5            # a swing high/low = highest/lowest bar of 5 either side
@@ -447,7 +457,7 @@ def run(cfg):
     print(f"Loading {PANEL.name} ...")
     df = pd.read_parquet(PANEL, columns=["date", "symbol", "open", "high", "low",
                                          "close", "volume", "turnover"])
-    df = df[~df["symbol"].str.contains(ETF_RE, na=False)]
+    df = drop_funds(df)
     df = df.dropna(subset=["open", "high", "low", "close"])
     df = df.sort_values(["symbol", "date"]).reset_index(drop=True)
     print(f"  {len(df):,} rows, {df['symbol'].nunique():,} stocks, "
