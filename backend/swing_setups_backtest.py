@@ -162,16 +162,20 @@ def last_known(piv: np.ndarray, vals: np.ndarray, n: int, k: int = PIVOT_K, back
 
 # ---------------------------------------------------------------- exit engine
 
-def simulate(o, h, l, c, i, stop, legs, max_hold, breakeven):
+def simulate(o, h, l, c, i, stop, legs, max_hold, breakeven, allow_open=False):
     """Trade a signal at bar i: enter at o[i+1]; legs = [(fraction, target), ...]
-    ascending. Returns dict or None (unresolved / cancelled)."""
+    ascending. Returns dict or None (unresolved / cancelled). With allow_open
+    (the live forward test) an unresolved trade comes back as outcome 'open'
+    (or 'pending' before its entry bar exists) and a gap through a level as
+    'cancelled', instead of None."""
     N = len(c)
     e = i + 1
     if e >= N:
-        return None
+        return dict(outcome="pending", entry_i=None, exit_i=None, stop=stop) if allow_open else None
     entry = o[e]
     if not (np.isfinite(entry) and np.isfinite(stop)) or entry <= stop or entry >= legs[0][1]:
-        return None                                            # gapped through a level
+        return (dict(outcome="cancelled", entry_i=e, exit_i=e, entry=entry, stop=stop)
+                if allow_open else None)                        # gapped through a level
     risk = entry - stop
     remaining = list(legs)
     filled = []                                                # (fraction, price)
@@ -182,8 +186,14 @@ def simulate(o, h, l, c, i, stop, legs, max_hold, breakeven):
         last = None                                            # may run out of data
     k = e
     while remaining:
-        if k > N - 1:
-            return None                                        # unresolved at the data end
+        if k > N - 1:                                          # unresolved at the data end
+            if not allow_open:
+                return None
+            done = sum(f for f, _ in filled)
+            real = sum(f * (p / entry - 1) for f, p in filled) * 100
+            return dict(entry_i=e, exit_i=None, entry=entry, stop=stop, stop_now=st,
+                        legs_left=remaining, filled_frac=done, realized_part=real,
+                        risk_pct=risk / entry * 100, days=N - e, outcome="open")
         if k > e and o[k] <= st:                               # gap through the stop
             filled += [(f, o[k]) for f, _ in remaining]
             remaining, outcome = [], "stop"
@@ -394,6 +404,19 @@ DETECTORS = dict(pullback=det_pullback, retest=det_retest, flag=det_flag,
 
 # ------------------------------------------------------------------------ run
 
+def resolve_legs(name, stop, legs, extra, entry):
+    """Targets capped at 2R depend on the real entry (next open), so the pullback
+    and flag detectors leave legs=None and they are fixed here."""
+    if legs is not None:
+        return legs
+    two_r = entry + 2 * (entry - stop)
+    cap = extra["brk"] + extra["pole"] if name == "flag" else extra.get("swing_target", np.inf)
+    return [(1.0, min(cap, two_r))]
+
+
+BREAKEVEN = ("fib", "range")       # setups that bank half at T1 and move the stop to entry
+
+
 def symbol_arrays(g: pd.DataFrame, cfg) -> dict:
     c = g["close"].to_numpy(float)
     h = g["high"].to_numpy(float)
@@ -452,17 +475,11 @@ def run(cfg):
             for i, stop, legs, extra in DETECTORS[name](a):
                 if i <= busy or (since is not None and dates[i] < since):
                     continue
-                if legs is None:                                # 2R-capped targets need the real entry
-                    if i + 1 >= len(a["c"]):
-                        continue
-                    ent = a["o"][i + 1]
-                    two_r = ent + 2 * (ent - stop)
-                    cap = extra.get("swing_target", np.inf)
-                    if name == "flag":
-                        cap = extra["brk"] + extra["pole"]
-                    legs = [(1.0, min(cap, two_r))]
-                be = name in ("fib", "range")
-                t = simulate(a["o"], a["h"], a["l"], a["c"], i, stop, legs, cfg.max_hold, be)
+                if i + 1 >= len(a["c"]):
+                    continue
+                legs = resolve_legs(name, stop, legs, extra, a["o"][i + 1])
+                t = simulate(a["o"], a["h"], a["l"], a["c"], i, stop, legs, cfg.max_hold,
+                             name in BREAKEVEN)
                 if t is None:
                     continue
                 busy = t["exit_i"]

@@ -1482,6 +1482,44 @@ def strategy_scan(top: int = Query(default=25, ge=1, le=100),
     return out
 
 
+# ===================================================== SWING SETUPS (forward test)
+@app.get("/swing-setups", operation_id="swing_setups")
+def swing_setups(setup: str = Query(default="pullback", pattern="^(pullback|fib)$"),
+                 min_price: float = Query(default=30.0, ge=0),
+                 min_turnover_cr: float = Query(default=2.0, ge=0)):
+    """Two backtested swing setups on live data (swing_setups_live.py): the
+    moving-average pullback and the Fibonacci 38.2-61.8% retracement. Returns
+    today's signals (buy at the next open, with stop / targets) and the
+    mechanical two-week forward-test book: every signal since the start date,
+    traded on the daily bars with the backtest's own stop / target / time-stop
+    rules. Open trades also carry a live mark. The backtest found no edge for
+    either; this is the out-of-sample check. NOT advice."""
+    import swing_setups_live as sl
+    key = f"swing:{setup}:{min_price}:{min_turnover_cr}:{_panel_fingerprint()}"
+    hit, res = CACHE.get(key, TTL_SCAN)
+    if not hit:
+        try:
+            res = sl.build(setup, min_price=min_price, min_turnover_cr=min_turnover_cr)
+        except FileNotFoundError:
+            raise HTTPException(503, "panel.parquet not found — run ingest_bhavcopy.py first.")
+        CACHE.set(key, res)
+    out = json.loads(json.dumps(res))                 # never mutate the cached copy
+    open_rows = [t for t in out["forward"]["trades"] if t["status"] == "open"]
+    if open_rows:
+        try:
+            live = fetch_last_prices([t["yf"] for t in open_rows])
+        except Exception as exc:                      # a live-price outage must not hide the book
+            log.warning("swing-setups live marks failed: %s", exc)
+            live = {}
+        for t in open_rows:
+            px = live.get(str(t["yf"]).upper())
+            if px and t.get("entry"):
+                t["live"] = round(float(px["last"]), 2)
+                t["live_pct"] = round((px["last"] / t["entry"] - 1) * 100, 2)
+    out["disclaimer"] = DISCLAIMER
+    return out
+
+
 # ============================================================ PAPER TRADING
 def load_paper() -> dict:
     """Read the mock-trading book (paper_trades.json). Empty if absent."""

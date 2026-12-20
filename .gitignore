@@ -41,3 +41,8 @@ backend/data/scores.parquet
 backend/validation_report.png
 # Scratch notebook
 backend/data/Untitled.ipynb
+
+# swing setups backtest output + forward-test record (personal, regenerable)
+backend/data/swing_setups/
+backend/data/swing_setups_2020/
+backend/data/swing_forward.json
